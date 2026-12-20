@@ -280,10 +280,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
 
 /* Integration marquee */
 .marquee{overflow:hidden;margin:64px auto 0;max-width:1180px;padding:0 20px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
-.marqueeTrack{display:flex;gap:14px;width:max-content;animation:marquee 26s linear infinite}
+.marqueeTrack{display:flex;gap:18px;width:max-content;animation:marquee 30s linear infinite;padding:6px 0}
 .marquee:hover .marqueeTrack{animation-play-state:paused}
-.marqueeTrack span{background:#fff;border:1px solid #dbe7ef;color:var(--navy);border-radius:999px;padding:10px 22px;font-weight:800;font-size:14px;white-space:nowrap}
-.marqueeTrack span:nth-child(even){color:var(--accent);border-color:#f6c9b8}
+.logoCard{background:#fff;border:1px solid #dbe7ef;border-radius:18px;height:84px;min-width:168px;padding:14px 26px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(15,47,74,.07);transition:transform .3s,box-shadow .3s,border-color .3s}
+.logoCard img{height:52px;width:auto;max-width:150px;object-fit:contain;transition:transform .3s}
+.logoCard:hover{transform:translateY(-4px);border-color:#f6c9b8;box-shadow:0 14px 30px rgba(15,47,74,.13)}
+.logoCard:hover img{transform:scale(1.08)}
+.logoChip{background:#fff!important;border:1px solid #dbe7ef;border-radius:13px!important;padding:8px 16px!important;display:inline-flex;align-items:center}
+.logoChip img{height:34px;width:auto;max-width:118px;object-fit:contain}
+.chips .logoChip:hover,.tiles .logoChip:hover{background:#fff;color:inherit;border-color:#f6c9b8}
 
 /* Final CTA workflow nodes */
 .finalCta{position:relative;overflow:hidden}
@@ -326,6 +331,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
   .reveal,.heroAnim{opacity:1;transform:none}
   .accentText{color:var(--accent);-webkit-text-fill-color:var(--accent)}
+  .marqueeTrack{animation:none;flex-wrap:wrap;width:auto;justify-content:center}
 }
 
 /* ===== Menova branded loader (Supabase-style) ===== */

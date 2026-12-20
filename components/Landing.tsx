@@ -7,6 +7,12 @@ import { BrandSpinner } from "@/components/BrandLoader";
 import SupportChat from "@/components/SupportChat";
 
 type Lang = "en" | "bn";
+const LOGOS: Record<string, string> = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", pathao: "Pathao", steadfast: "Steadfast", eps: "EPS", stripe: "Stripe", visa: "Visa / Mastercard" };
+const logoKey = (x: string) => { const k = x.toLowerCase().replace(/[^a-z]/g, ""); return k in LOGOS ? k : null; };
+function LogoChip({ name }: { name: string }) {
+  const k = logoKey(name);
+  return k ? <span className="logoChip"><img src={`/brand/${k}.webp`} alt={LOGOS[k]} loading="lazy" /></span> : <span>{name}</span>;
+}
 type Modal = null | "video" | "signup" | "login" | "contact" | "guide";
 
 const T = {
@@ -112,12 +118,12 @@ export default function Landing({ initial }: { initial: SiteContent }) {
         <Reveal><h2>{t.builtH}</h2></Reveal><p className="sub">{c.features.rightText}</p>
         <div className="bento">
           <Reveal><article className="card big" style={{ height: "100%" }}><h3>{c.features.leftTitle}</h3><p>{c.features.leftText}</p>
-            <div className="chips">{c.features.integrations.slice(0, 4).map((x) => <span key={x}>{x}</span>)}</div></article></Reveal>
+            <div className="chips">{c.features.integrations.slice(0, 4).map((x) => <LogoChip key={x} name={x} />)}</div></article></Reveal>
           <Reveal delay={140}><article className="card big" style={{ height: "100%" }}><h3>{c.features.rightTitle}</h3><p>{c.features.rightText}</p>
-            <div className="tiles">{c.features.integrations.map((x) => <span key={x}>{x}</span>)}</div></article></Reveal>
+            <div className="tiles">{c.features.integrations.map((x) => <LogoChip key={x} name={x} />)}</div></article></Reveal>
         </div>
-        <div className="marquee" aria-hidden><div className="marqueeTrack">
-          {[...c.features.integrations, ...c.features.integrations].map((x, i) => <span key={i}>{x}</span>)}
+        <div className="marquee" role="img" aria-label="Payment and courier integrations: bKash, Nagad, Rocket, Pathao, Steadfast, EPS, Stripe, Visa"><div className="marqueeTrack">
+          {[...Object.keys(LOGOS), ...Object.keys(LOGOS)].map((k, i) => <span className="logoCard" key={i} aria-hidden={i >= 8}><img src={`/brand/${k}.webp`} alt={i < 8 ? LOGOS[k] : ""} loading="lazy" /></span>)}
         </div></div>
       </section>
 
