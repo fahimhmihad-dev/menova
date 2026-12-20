@@ -54,8 +54,8 @@ export const DEFAULT_CONTENT: SiteContent = {
   ],
   footer: {
     address: "Dhaka, Bangladesh",
-    phone: "+8801XXXXXXXXX",
-    email: "hello@menova.example",
+    phone: "+8809678932287",
+    email: "contact@menovabuilds.com",
     whatsapp: "",
     facebook: "",
     youtube: "",

@@ -221,7 +221,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}</div>
           <div><h4>Company</h4>{nav.map(([l, h]) => <a key={l} href={h}>{l}</a>)}</div>
           <div><h4>Resources</h4><button onClick={() => setModal("guide")}>Store Setup Guide</button><a href="#faq">Help Center / FAQ</a><a href="#features">Features</a><a href="#dashboard">Dashboard</a></div>
-          <div><h4>Company Details</h4><p>{c.footer.address}</p><p>{c.footer.phone}</p><p>{c.footer.email}</p>
+          <div><h4>Company Details</h4><p>{c.footer.address}</p><p><a href={`tel:${c.footer.phone.replace(/[^+\d]/g, "")}`}>{c.footer.phone}</a></p><p><a href={`mailto:${c.footer.email}`}>{c.footer.email}</a></p>
             <div className="chips">{["bKash", "Nagad", "Visa", "EPS"].map((x) => <span key={x}>{x}</span>)}</div></div>
         </div>
         <div className="footBar"><span>© {new Date().getFullYear()} {c.brand.name}. All rights reserved.</span>
@@ -240,6 +240,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             {(modal === "signup" || modal === "contact") && (
               <><h3>{modal === "signup" ? "Get a free consultation" : planPick ? t.getStarted : t.contact}</h3>
               {planPick && <p className="sub left">Package: <b>{planPick.name}</b> — {t.contactPrice}. {t.quoteNote}</p>}
+              <p className="sub left">📞 <a href={`tel:${c.footer.phone.replace(/[^+\d]/g, "")}`}>{c.footer.phone}</a> · ✉️ <a href={`mailto:${c.footer.email}`}>{c.footer.email}</a></p>
               <form className="form" onSubmit={(e) => { e.preventDefault(); submitLead(modal, e.currentTarget); }}>
                 <input name="name" placeholder="Your name" required aria-label="Your name" />
                 <input name="email" type="email" placeholder="Email" required aria-label="Email" />

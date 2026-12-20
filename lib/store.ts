@@ -93,6 +93,9 @@ export function sanitizeContent(input: SiteContent): SiteContent {
     const saasLimit = pl.features.some((f) => /^\d[\d,]*\s+(stores?|orders|users|products)$/i.test(f.trim()) || /site builder|theme variants/i.test(f));
     return def && saasLimit ? { ...pl, features: [...def.features] } : pl;
   });
+  // Real contact (2026-12-20): replace placeholders wherever stored.
+  if (!c.footer.phone || /X{3,}/.test(c.footer.phone)) c.footer.phone = "+8809678932287";
+  if (!c.footer.email || c.footer.email.endsWith(".example")) c.footer.email = "contact@menovabuilds.com";
   return c;
 }
 
