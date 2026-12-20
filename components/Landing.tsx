@@ -24,6 +24,13 @@ const HV_ICONS: Record<string, ReactNode> = {
   watch: <><rect x="7" y="6.5" width="10" height="11" rx="3" /><path d="M10 6.5 10.6 3h2.8L14 6.5M10 17.5l.6 3.5h2.8l.6-3.5M12 9.5V12l1.8 1.2" /></>,
   cart: <><circle cx="9.5" cy="20" r="1.4" /><circle cx="17.5" cy="20" r="1.4" /><path d="M2.5 3.5h2.2l2.5 12h10.6l2-8.5H6" /></>,
   check: <path d="m4.5 12.5 5 5 10-11" />,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></>,
+  box: <><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5v-9Z" /><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9" /></>,
+  palette: <><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-1 2-2.1 0-1.2 1-2 2.3-2H18a3.5 3.5 0 0 0 3.5-3.5C21.5 7.4 17.2 3.5 12 3.5Z" /><circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" /><circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" /><circle cx="16.5" cy="10.5" r="1" fill="currentColor" stroke="none" /></>,
+  cardPay: <><rect x="2.8" y="5.5" width="18.4" height="13" rx="2.5" /><path d="M2.8 10h18.4M6 15h4" /></>,
+  truck: <><path d="M2.8 6.5h11v11h-11zM13.8 10h4l3.4 3.6v3.9h-7.4" /><circle cx="6.8" cy="17.8" r="1.9" /><circle cx="17.2" cy="17.8" r="1.9" /></>,
+  tag: <><path d="M3.5 3.5H12l8.5 8.5-8.5 8.5L3.5 12V3.5Z" /><circle cx="8" cy="8" r="1.4" /></>,
+  chev: <path d="m6 9.5 6 6 6-6" />,
 };
 function HvIcon({ name, size = 44 }: { name: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HV_ICONS[name]}</svg>;
@@ -44,6 +51,9 @@ const T = {
     support: "Contact Support", moreQ: "See more questions", startFree: "Get a free quote", getStarted: "Get a quote", contactPrice: "Contact for price", quoteNote: "Price depends on your website project — we confirm it after discussing your requirements.",
     noCard: "Free consultation", trial: "project-based price", cancel: "No monthly subscription", popular: "Popular",
     finalH: "Everything you need to run and grow your online business", startSelling: "Start Selling", aboutEyebrow: "About Menova", whatWeDo: "What we build for you", howWeWork: "How we work", process: ["Consultation", "Design", "Development", "Review", "Live"],
+    svStep: "STEP", svQuoteTitle: "Get a free quote", svQuoteSub: "Tell us about your project — no monthly fees.", svName: "Your name", svNameVal: "Rahim Fashion", svPackage: "Package", svPackageVal: "Growth package", svQuoteBtn: "Get a quote",
+    svChecks: ["Design confirmed", "Payment gateway connected", "Delivery service active", "Price confirmed"],
+    svProduct: "Premium Panjabi", svOrderOk: "Order confirmed", svAddCart: "Add to cart",
     hvSale: "Eid Collection 2026", hvOff: "Up to 30% off — cash on delivery", hvShop: "Shop now", hvOrder: "Order Now", hvNewOrder: "New order received", hvPaid: "bKash payment successful", hvDelivery: "Pathao delivery booked", hvSales: "Today's sales", hvJustNow: "Just now", hvStore: "Rongdhonu Fashion" },
   bn: { home: "হোম", pricing: "প্যাকেজ", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
     stepsH: "অনলাইন স্টোর চালুর সহজ ধাপ", stepsS: "কোডিং জানা লাগবে না। কয়েক ধাপেই স্টোর তৈরি, কাস্টমাইজ ও বড় করুন।",
@@ -53,6 +63,9 @@ const T = {
     support: "সাপোর্টে যোগাযোগ", moreQ: "আরো প্রশ্ন দেখুন", startFree: "ফ্রি কোট নিন", getStarted: "কোট নিন", contactPrice: "দামের জন্য যোগাযোগ করুন", quoteNote: "দাম আপনার ওয়েবসাইট প্রজেক্টের উপর নির্ভর করে — প্রয়োজন আলোচনার পর আমরা দাম জানিয়ে দেব।",
     noCard: "ফ্রি পরামর্শ", trial: "প্রজেক্টভিত্তিক দাম", cancel: "মাসিক সাবস্ক্রিপশন নেই", popular: "জনপ্রিয়",
     finalH: "অনলাইন ব্যবসা চালানো ও বড় করার সবকিছু এক জায়গায়", startSelling: "বিক্রি শুরু করুন", aboutEyebrow: "Menova সম্পর্কে", whatWeDo: "আমরা যা তৈরি করি", howWeWork: "আমরা যেভাবে কাজ করি", process: ["পরামর্শ", "ডিজাইন", "ডেভেলপমেন্ট", "রিভিউ", "লাইভ"],
+    svStep: "ধাপ", svQuoteTitle: "ফ্রি কোট নিন", svQuoteSub: "আপনার প্রজেক্ট সম্পর্কে জানান — মাসিক ফি নেই।", svName: "আপনার নাম", svNameVal: "রহিম ফ্যাশন", svPackage: "প্যাকেজ", svPackageVal: "গ্রোথ প্যাকেজ", svQuoteBtn: "কোট নিন",
+    svChecks: ["ডিজাইন নিশ্চিত হয়েছে", "পেমেন্ট গেটওয়ে সংযুক্ত", "ডেলিভারি সার্ভিস চালু", "দাম নিশ্চিত হয়েছে"],
+    svProduct: "প্রিমিয়াম পাঞ্জাবি", svOrderOk: "অর্ডার নিশ্চিত হয়েছে", svAddCart: "কার্টে যোগ করুন",
     hvSale: "ঈদ কালেকশন ২০২৬", hvOff: "৩০% পর্যন্ত ছাড় — ক্যাশ অন ডেলিভারি", hvShop: "কিনুন", hvOrder: "অর্ডার করুন", hvNewOrder: "নতুন অর্ডার এসেছে", hvPaid: "বিকাশ পেমেন্ট সফল", hvDelivery: "পাঠাও ডেলিভারি বুক হয়েছে", hvSales: "আজকের বিক্রি", hvJustNow: "এইমাত্র", hvStore: "রংধনু ফ্যাশন" },
 } as const;
 
@@ -183,7 +196,47 @@ export default function Landing({ initial }: { initial: SiteContent }) {
 
       <section className="section" id="steps">
         <Reveal><h2>{t.stepsH}</h2></Reveal><p className="sub">{t.stepsS}</p>
-        <div className="grid3">{c.steps.map((s, i) => <Reveal key={i} delay={i * 120}><article className="card" style={{ height: "100%" }}><span className="stepNum">{i + 1}</span><h3>{s.title}</h3><p>{s.text}</p></article></Reveal>)}</div>
+        <div className="grid3 stepsGrid">{c.steps.map((s, i) => { const v = i % 3; return (
+          <Reveal key={i} delay={i * 120}><article className="card stepCard">
+            <div className={`stepVisual stepVisual${v + 1}`} aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={`stepBg stepBg${v + 1}`} src="/brand/auth-bg.webp" alt="" loading="lazy" />
+              {v === 0 && (
+                <div className="svCard svQuote">
+                  <span className="bDots"><i /><i /><i /></span>
+                  <b>{t.svQuoteTitle}</b><small>{t.svQuoteSub}</small>
+                  <span className="svField"><em><HvIcon name="user" size={15} />{t.svName}</em><span className="svInput">{t.svNameVal}<i className="svCaret" /></span></span>
+                  <span className="svField"><em><HvIcon name="box" size={15} />{t.svPackage}</em><span className="svInput svSelect">{t.svPackageVal}<HvIcon name="chev" size={15} /></span></span>
+                  <span className="svBtn">{t.svQuoteBtn} →</span>
+                </div>
+              )}
+              {v === 1 && (
+                <div className="svChecks">
+                  {t.svChecks.map((label, ci) => (
+                    <span className="svCheck" key={label} style={{ animationDelay: `${ci * 1.15}s` }}>
+                      <span className={`svCheckIcon svCheckIcon${ci + 1}`}><HvIcon name={["palette", "cardPay", "truck", "tag"][ci]} size={17} /></span>
+                      {label}
+                      <span className="svCheckTick"><HvIcon name="check" size={13} /></span>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {v === 2 && (<>
+                <span className="svSalesChip"><small>{t.hvSales}</small><b>৳48,250</b></span>
+                <div className="svCard svOrder">
+                  <span className="bDots"><i /><i /><i /></span>
+                  <span className="svProduct">
+                    <span className="hvTile hvTileOrange svProductTile"><HvIcon name="shirt" size={34} /></span>
+                    <span className="svProductMeta"><b>{t.svProduct}</b><span className="hvPrice">৳1,450 <s>৳1,850</s></span>
+                      <span className="svStars">★★★★★</span></span>
+                    <span className="svOrderOk"><HvIcon name="check" size={13} />{t.svOrderOk}</span>
+                  </span>
+                  <span className="svBtn">{t.svAddCart}</span>
+                </div>
+              </>)}
+            </div>
+            <div className="stepBody"><span className="stepEyebrow">{t.svStep} {String(i + 1).padStart(2, "0")}<i /></span><h3>{s.title}</h3><p>{s.text}</p></div>
+          </article></Reveal>); })}</div>
         <button className="textLink" onClick={() => setModal("guide")}>{t.guide} →</button>
         <div className="stats">{c.stats.map((s, i) => <Reveal key={i} delay={i * 130}><strong><CountUp value={s.value} /></strong><span>{s.label}</span></Reveal>)}</div>
       </section>

@@ -856,3 +856,79 @@ html[data-theme="dark"] .st-replied{background:#173d5c;color:#8fcdf2}
 html[data-theme="dark"] .st-resolved{background:#123d27;color:#7fe3a8}
 html[data-theme="dark"] .emptyState p{color:var(--gray)}
 @media print{html[data-theme="dark"] .invoiceCard{background:#fff;color:#0f2f4a}html[data-theme="dark"] .invoiceCard td{color:#0f2f4a}}
+
+/* ===== How it works: animated visual step cards ===== */
+@keyframes svFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes svCheckCycle{0%,8%{opacity:.45;transform:translateX(14px) scale(.97)}16%,82%{opacity:1;transform:translateX(0) scale(1)}92%,100%{opacity:.45;transform:translateX(14px) scale(.97)}}
+@keyframes svTickPop{0%,8%{transform:scale(.4);opacity:.35}18%,82%{transform:scale(1);opacity:1}92%,100%{transform:scale(.4);opacity:.35}}
+@keyframes svCaret{0%,45%{opacity:1}50%,95%{opacity:0}100%{opacity:1}}
+@keyframes svBtnPulse{0%,100%{box-shadow:0 8px 18px rgba(234,72,29,.32)}50%{box-shadow:0 10px 26px rgba(234,72,29,.55)}}
+@keyframes svChipPop{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-6px) scale(1.03)}}
+@keyframes svOkPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+.stepsGrid{align-items:stretch}
+.stepCard{padding:0;overflow:hidden;height:100%;display:flex;flex-direction:column;border-radius:26px}
+.stepCard:hover{transform:translateY(-8px)}
+.stepVisual{position:relative;height:368px;flex:none;overflow:hidden;isolation:isolate;background:var(--navy)}
+.stepBg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.06);transition:transform .8s cubic-bezier(.22,.8,.3,1)}
+.stepCard:hover .stepBg{transform:scale(1.13)}
+.stepBg1{object-position:9% 16%}
+.stepBg2{object-position:47% 20%}
+.stepBg3{object-position:84% 16%}
+.stepVisual::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none}
+.stepVisual1::before{background:linear-gradient(180deg,rgba(234,72,29,.10),rgba(15,47,74,.06) 42%,rgba(15,47,74,.52)),radial-gradient(300px 200px at 88% 6%,rgba(234,72,29,.38),transparent 70%)}
+.stepVisual2::before{background:linear-gradient(180deg,rgba(28,115,164,.12),rgba(15,47,74,.08) 42%,rgba(15,47,74,.55)),radial-gradient(300px 200px at 10% 4%,rgba(28,115,164,.45),transparent 70%)}
+.stepVisual3::before{background:linear-gradient(180deg,rgba(15,47,74,.10),rgba(15,47,74,.10) 40%,rgba(15,47,74,.58)),radial-gradient(300px 210px at 90% 92%,rgba(234,72,29,.40),transparent 70%)}
+.stepVisual::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background-image:radial-gradient(rgba(255,255,255,.34) 1.2px,transparent 1.2px);background-size:20px 20px;opacity:.35;-webkit-mask-image:linear-gradient(180deg,#000,transparent 46%);mask-image:linear-gradient(180deg,#000,transparent 46%)}
+.stepBody{padding:24px 26px 28px;flex:1}
+.stepBody h3{font-size:21px;margin-bottom:8px}
+.stepBody p{line-height:1.65}
+/* overlay UI cards (stay light + readable in both themes, like hero mockup) */
+.svCard{position:absolute;z-index:2;left:18px;right:18px;bottom:18px;background:rgba(255,255,255,.98);border:1px solid #e0ebf2;border-radius:18px;box-shadow:0 22px 44px rgba(15,47,74,.30);padding:16px 18px;display:grid;gap:10px;color:var(--navy);animation:svFloat 6s ease-in-out infinite}
+.svCard .bDots{margin-bottom:-2px}
+.svCard>b{font-size:16.5px;letter-spacing:-.01em;line-height:1.2}
+.svCard>small{color:var(--gray);font-size:12.5px;margin-top:-7px;line-height:1.45}
+.svField{display:grid;gap:5px}
+.svField em{display:flex;align-items:center;gap:6px;font-style:normal;font-size:12px;font-weight:700;color:var(--brand-blue)}
+.svInput{display:flex;align-items:center;gap:2px;border:1.5px solid #dbe7ef;border-radius:11px;padding:9px 12px;font-size:13.5px;font-weight:600;color:var(--navy);background:#f7fafc;min-height:40px}
+.svSelect{justify-content:space-between;color:var(--navy)}
+.svSelect svg{color:var(--gray);flex:none}
+.svCaret{width:2px;height:16px;background:var(--accent);border-radius:2px;margin-left:2px;animation:svCaret 1.15s steps(1) infinite}
+.svBtn{display:block;text-align:center;background:linear-gradient(135deg,#f2542a,var(--accent));color:#fff;font-weight:800;font-size:14.5px;border-radius:12px;padding:12px;animation:svBtnPulse 2.6s ease-in-out infinite}
+/* step 2 checklist */
+.svChecks{position:absolute;z-index:2;left:18px;right:18px;bottom:18px;display:grid;gap:9px}
+.svCheck{display:flex;align-items:center;gap:11px;background:rgba(255,255,255,.97);border:1px solid #e0ebf2;border-radius:14px;box-shadow:0 14px 30px rgba(15,47,74,.24);padding:11px 14px;font-size:13.5px;font-weight:700;color:var(--navy);opacity:1;animation:svCheckCycle 6.9s ease-in-out infinite}
+.svCheckIcon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;color:#fff}
+.svCheckIcon1{background:linear-gradient(135deg,#f2542a,var(--accent))}
+.svCheckIcon2{background:linear-gradient(135deg,#2b8ac2,var(--brand-blue))}
+.svCheckIcon3{background:linear-gradient(135deg,#12808a,#1c73a4)}
+.svCheckIcon4{background:linear-gradient(135deg,#1a4568,var(--navy))}
+.svCheckTick{margin-left:auto;display:grid;place-items:center;width:23px;height:23px;flex:none;border-radius:50%;background:#dcfce7;color:#15803d;animation:svTickPop 6.9s ease-in-out infinite;animation-delay:inherit}
+/* step 3 order card */
+.svOrder{animation-delay:-2s}
+.svProduct{display:grid;grid-template-columns:74px 1fr;gap:13px;align-items:center;position:relative}
+.svProductTile{height:74px;border-radius:14px}
+.svProductMeta{display:grid;gap:2px;min-width:0}
+.svProductMeta>b{font-size:15px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.svStars{color:#f59e0b;font-size:12px;letter-spacing:2px}
+.svOrderOk{position:absolute;top:-30px;right:0;display:inline-flex;align-items:center;gap:5px;background:#16a34a;color:#fff;font-size:11.5px;font-weight:800;border-radius:999px;padding:6px 11px;box-shadow:0 10px 22px rgba(22,163,74,.4);animation:svOkPulse 2.4s ease-in-out infinite}
+.svSalesChip{position:absolute;z-index:2;top:16px;right:16px;display:grid;gap:0;background:rgba(255,255,255,.97);border:1px solid #e0ebf2;border-radius:14px;box-shadow:0 16px 34px rgba(15,47,74,.28);padding:9px 14px;color:var(--navy);animation:svChipPop 4.5s ease-in-out infinite}
+.svSalesChip small{color:var(--gray);font-size:11px;font-weight:600}
+.svSalesChip b{font-size:17px;font-variant-numeric:tabular-nums;line-height:1.15}
+@media(max-width:1020px){.stepsGrid{grid-template-columns:1fr;max-width:560px;margin:0 auto;width:100%}.stepVisual{height:400px}}
+@media(max-width:760px){.stepVisual{height:372px}.stepBody{padding:22px 22px 26px}}
+@media(max-width:400px){.stepVisual{height:352px}.svCard,.svChecks{left:13px;right:13px;bottom:13px}.svCheck{font-size:12.5px;padding:10px 12px}.svOrderOk{top:-27px}}
+/* dark theme: card body dark, overlay UI stays light/readable */
+html[data-theme="dark"] .stepCard{background:#102a42;border-color:#1f415e}
+html[data-theme="dark"] .svCard,html[data-theme="dark"] .svCheck,html[data-theme="dark"] .svSalesChip{box-shadow:0 22px 44px rgba(0,0,0,.55)}
+html[data-theme="dark"] .svCard>small{color:#5b6472}
+@media (prefers-reduced-motion: reduce){
+  .stepVisual,.stepVisual *{animation:none!important;transition:none!important}
+  .svCheck,.svCheckTick{opacity:1;transform:none}
+  .stepBg{transform:none}
+}
+
+.stepEyebrow{display:flex;align-items:center;gap:12px;font-size:12px;font-weight:800;letter-spacing:.24em;color:var(--accent);margin-bottom:12px}
+.stepEyebrow i{flex:1;height:1px;background:linear-gradient(90deg,rgba(234,72,29,.55),rgba(28,115,164,.18),transparent)}
+.stepsGrid>div:nth-child(2) .stepEyebrow{color:var(--brand-blue)}
+html[data-theme="dark"] .stepEyebrow{color:#ff8a5c}
+html[data-theme="dark"] .stepsGrid>div:nth-child(2) .stepEyebrow{color:#8fcdf2}
