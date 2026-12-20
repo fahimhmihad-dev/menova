@@ -38,7 +38,6 @@ export default function SupportChat({ content }: { content: SiteContent }) {
     content.support?.greeting ||
     `Assalamu alaikum! 👋 I'm ${content.brand.name} Support. How can I help?`;
   const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([{ role: "assistant", content: greeting }]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
@@ -124,11 +123,23 @@ export default function SupportChat({ content }: { content: SiteContent }) {
       <button
         className={`supportBubble ${open ? "open" : ""}`}
         aria-label={open ? "Close support chat" : "Open support chat"}
-        onClick={() => { setOpen(!open); setSeen(true); }}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
       >
-        <span className="supportBubbleIcon" aria-hidden>{open ? "✕" : "💬"}</span>
-        <span className="supportBubbleLabel">Support</span>
-        {!seen && !open && <span className="supportDot" aria-hidden />}
+        <span className="supportBubbleIcon" aria-hidden>
+          {open ? (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+              <circle cx="8" cy="12" r="0.6" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="12" r="0.6" fill="currentColor" stroke="none" />
+              <circle cx="16" cy="12" r="0.6" fill="currentColor" stroke="none" />
+            </svg>
+          )}
+        </span>
+        {!open && <span className="supportDot" aria-hidden />}
+        <span className="supportBubbleLabel" aria-hidden>{open ? "Close" : "Support"}</span>
       </button>
 
       {open && (
@@ -140,7 +151,9 @@ export default function SupportChat({ content }: { content: SiteContent }) {
               <b>Support</b>
               <small><i className="supportOnline" /> Typically replies instantly</small>
             </div>
-            <button className="supportClose" aria-label="Close" onClick={() => setOpen(false)}>✕</button>
+            <button className="supportClose" aria-label="Close" onClick={() => setOpen(false)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
           </header>
 
           <div className="supportMsgs" ref={scrollRef}>
@@ -181,7 +194,9 @@ export default function SupportChat({ content }: { content: SiteContent }) {
               aria-label="Type your question"
               maxLength={1000}
             />
-            <button type="submit" aria-label="Send" disabled={typing || !input.trim()}>➤</button>
+            <button type="submit" aria-label="Send" disabled={typing || !input.trim()}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+            </button>
           </form>
           <p className="supportFoot">Powered by {content.brand.name} · Born To Build</p>
         </section>
