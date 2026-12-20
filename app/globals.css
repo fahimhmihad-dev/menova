@@ -652,15 +652,31 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;bor
 @media(max-width:1100px){.hvNoteOrder{left:0}.hvNotePathao{left:0}.hvKpi{left:0}.phoneMock{right:0}}
 @media(max-width:900px){.storeNav{display:none}.phoneMock{width:156px;bottom:-26px}.hvNotePathao{bottom:118px}}
 @media(max-width:760px){
-  .heroVisual{margin:44px auto 72px}
-  .phoneMock,.hvNoteBkash,.hvNotePathao{display:none}
+  .heroVisual{margin:52px auto 76px}
+  .phoneMock{display:none}
   .hvGrid{grid-template-columns:repeat(2,1fr);gap:11px;padding:15px 15px 17px}
   .hvTile{height:84px}
   .storeHead{padding:12px 15px}.storeBanner{margin:0 15px;padding:15px 17px}
   .storeBanner strong{font-size:17px}
-  .hvNoteOrder{left:6px;top:-20px}
-  .hvKpi{left:auto;right:6px;bottom:-30px}
+  .hvNote{gap:8px;padding:8px 11px;border-radius:13px;max-width:52%}
+  .hvNote b{font-size:11.5px}
+  .hvNote small{font-size:10px}
+  .hvNote img{height:20px;max-width:48px}
+  .hvNoteIcon{width:27px;height:27px}
+  .hvNoteIcon svg{width:15px;height:15px}
+  .hvNoteOrder{left:4px;top:-24px}
+  .hvNoteBkash{right:4px;top:-24px}
+  .hvNotePathao{left:4px;bottom:58px}
+  .hvKpi{left:auto;right:4px;bottom:-32px;gap:10px;padding:9px 13px}
+  .hvKpi b{font-size:16px}
+  .hvBars{height:27px}
   .urlPill{font-size:11.5px;padding:4px 12px}
+}
+@media(max-width:400px){
+  .hvNote{max-width:56%;padding:7px 9px}
+  .hvNote b{font-size:10.5px}
+  .hvNote small{display:none}
+  .hvNotePathao{bottom:52px}
 }
 @media (prefers-reduced-motion: reduce){
   .heroVisual,.heroVisual *{animation:none!important}
