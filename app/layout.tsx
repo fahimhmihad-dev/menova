@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import Splash from "@/components/Splash";
 
 export const metadata: Metadata = {
   title: "Menova — Born To Build | eCommerce Website & Online Store Builder in Bangladesh",
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><Splash />{children}</body>
     </html>
   );
 }

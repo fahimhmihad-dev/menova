@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { Plan, SiteContent } from "@/lib/types";
 import { Reveal, CountUp } from "@/components/Reveal";
+import { BrandSpinner } from "@/components/BrandLoader";
 
 type Lang = "en" | "bn";
 type Modal = null | "video" | "signup" | "login" | "contact" | "guide";
@@ -49,17 +50,23 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const [chat, setChat] = useState(false);
   const [planPick, setPlanPick] = useState<Plan | null>(null);
   const [msg, setMsg] = useState("");
+  const [sending, setSending] = useState("");
   const t = T[lang];
   const accent = c.brand.accent || "#ea481d";
   const faqs = showAllFaq ? c.faqs : c.faqs.slice(0, 5);
   const plans = useMemo(() => (duration === 1 ? c.pricing.plans : c.pricing.plans.filter((p) => p.monthlyBdt > 0)), [c, duration]);
 
   async function submitLead(kind: string, form: HTMLFormElement) {
-    const fd = new FormData(form);
-    const body = Object.fromEntries(fd.entries());
-    const res = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, kind, plan: planPick?.name }) });
-    if (res.ok) { setMsg("ধন্যবাদ! আমরা শীঘ্রই যোগাযোগ করব। / Thank you — we will contact you soon."); form.reset(); }
-    else setMsg("Something went wrong. Please check your email and try again.");
+    if (sending) return;
+    setSending(kind);
+    try {
+      const fd = new FormData(form);
+      const body = Object.fromEntries(fd.entries());
+      const res = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, kind, plan: planPick?.name }) });
+      if (res.ok) { setMsg("ধন্যবাদ! আমরা শীঘ্রই যোগাযোগ করব। / Thank you — we will contact you soon."); form.reset(); }
+      else setMsg("Something went wrong. Please check your email and try again.");
+    } catch { setMsg("Something went wrong. Please check your email and try again."); }
+    finally { setSending(""); }
   }
 
   async function checkout(plan: Plan) {
@@ -191,7 +198,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
           <div><a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /></a>
             <p>Get growth tips for your online store, once a month. No spam.</p>
             <form className="newsForm" onSubmit={(e) => { e.preventDefault(); submitLead("newsletter", e.currentTarget); }}>
-              <input name="email" type="email" required placeholder="Your email" /><button className="btn btnBlack">Subscribe</button></form>
+              <input name="email" type="email" required placeholder="Your email" /><button className="btn btnBlack" disabled={!!sending}>{sending === "newsletter" ? <><BrandSpinner /> Sending…</> : "Subscribe"}</button></form>
             {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}</div>
           <div><h4>Company</h4>{nav.map(([l, h]) => <a key={l} href={h}>{l}</a>)}<a href="#pricing">{t.pricing}</a></div>
           <div><h4>Resources</h4><button onClick={() => setModal("guide")}>Store Setup Guide</button><a href="#faq">Help Center / FAQ</a><a href="#features">Features</a><a href="#dashboard">Dashboard</a></div>
@@ -221,7 +228,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
                 <input name="email" type="email" placeholder="Email" required />
                 <input name="phone" placeholder="Phone / WhatsApp" />
                 {modal === "contact" && <textarea name="message" placeholder="Your message" rows={4} />}
-                <button className="btn btnAccent btnLg">{modal === "signup" ? t.startFree : "Send message"}</button>
+                <button className="btn btnAccent btnLg" disabled={!!sending}>{sending ? <><BrandSpinner /> Sending…</> : modal === "signup" ? t.startFree : "Send message"}</button>
                 {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}
               </form></>)}
           </div>

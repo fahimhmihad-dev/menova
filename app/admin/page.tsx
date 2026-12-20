@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Lead, SiteContent } from "@/lib/types";
 import ImageUpload from "@/components/ImageUpload";
+import BrandLoader, { BrandSpinner } from "@/components/BrandLoader";
 
 type Tab = "overview" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
 
@@ -14,6 +15,7 @@ export default function Admin() {
   const [tab, setTab] = useState<Tab>("overview");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch("/api/leads");
@@ -27,23 +29,27 @@ export default function Admin() {
   useEffect(() => { load(); }, [load]);
 
   async function login(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setErr("");
-    const fd = new FormData(e.currentTarget);
-    const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }) });
-    if (res.ok) load(); else setErr("Invalid email or password");
+    e.preventDefault(); setErr(""); setBusy("login");
+    try {
+      const fd = new FormData(e.currentTarget);
+      const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }) });
+      if (res.ok) await load(); else setErr("Invalid email or password");
+    } catch { setErr("Something went wrong. Please try again."); }
+    finally { setBusy(""); }
   }
 
   async function save(reset = false) {
-    setMsg("Saving…");
+    setBusy("save"); setMsg("Saving…");
     const res = await fetch("/api/content", { method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(reset ? { reset: true } : { content }) });
     const data = await res.json();
     if (res.ok) { setContent(data.content); setSource(data.source); setMsg(`Saved ✓ (${data.source === "supabase" ? "Supabase" : "demo mode — add Supabase env vars for permanent storage"})`); }
     else setMsg(data.error || "Save failed");
+    setBusy("");
   }
 
-  if (authed === null) return <div className="loginWrap"><p>Loading…</p></div>;
+  if (authed === null) return <div className="brandRouteLoading brandRouteLoadingAdmin"><BrandLoader tagline="Born To Build · Admin" /></div>;
 
   if (!authed) return (
     <div className="loginWrap"><div className="loginCard">
@@ -53,13 +59,13 @@ export default function Admin() {
         <input name="email" type="email" placeholder="Admin email" required />
         <input name="password" type="password" placeholder="Password" required />
         {err && <p className="err">{err}</p>}
-        <button className="btn btnAccent btnLg">Login</button>
+        <button className="btn btnAccent btnLg" disabled={busy === "login"}>{busy === "login" ? <><BrandSpinner /> Logging in…</> : "Login"}</button>
       </form>
       <p style={{ marginTop: 16, fontSize: 13 }}>Demo (local only): admin@menova / menova123 — set ADMIN_EMAIL + ADMIN_PASSWORD_HASH in Vercel before launch.</p>
     </div></div>
   );
 
-  if (!content) return <div className="loginWrap"><p>Loading content…</p></div>;
+  if (!content) return <div className="brandRouteLoading brandRouteLoadingAdmin"><BrandLoader tagline="Born To Build · Admin" /></div>;
   const c = content;
   const set = (fn: (draft: SiteContent) => void) => { const d = structuredClone(c); fn(d); setContent(d); };
 
@@ -87,7 +93,7 @@ export default function Admin() {
             <div><small>Trial</small><strong>{c.brand.trialDays} days</strong></div>
           </div>
           <p style={{ color: "var(--gray)" }}>Edit content in the tabs, then press Save — changes appear on the landing page immediately.</p>
-          <button className="btn btnAccent" onClick={() => save()}>Save all changes</button></div>}
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save all changes"}</button></div>}
 
         {tab === "hero" && <div className="adminCard"><h2>Hero</h2>
           <label>Badge<input value={c.hero.badge} onChange={(e) => set((d) => { d.hero.badge = e.target.value; })} /></label>
@@ -106,7 +112,7 @@ export default function Admin() {
           {c.steps.map((s, i) => <div key={i} style={{ display: "grid", gap: 10 }}>
             <label>Step {i + 1} title<input value={s.title} onChange={(e) => set((d) => { d.steps[i].title = e.target.value; })} /></label>
             <label>Text<textarea rows={2} value={s.text} onChange={(e) => set((d) => { d.steps[i].text = e.target.value; })} /></label></div>)}
-          <button className="btn btnAccent" onClick={() => save()}>Save</button></div>}
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save"}</button></div>}
 
         {tab === "pricing" && <div className="adminCard"><h2>Pricing plans</h2>
           <label>Heading<input value={c.pricing.heading} onChange={(e) => set((d) => { d.pricing.heading = e.target.value; })} /></label>
@@ -123,7 +129,7 @@ export default function Admin() {
               <input type="checkbox" style={{ width: "auto" }} checked={p.popular}
                 onChange={(e) => set((d) => { d.pricing.plans.forEach((x) => { x.popular = false; }); d.pricing.plans[i].popular = e.target.checked; })} /> Popular plan</label>
           </div>)}
-          <button className="btn btnAccent" onClick={() => save()}>Save pricing</button></div>}
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save pricing"}</button></div>}
 
         {tab === "faq" && <div className="adminCard"><h2>FAQ</h2>
           {c.faqs.map((f, i) => <div key={i} style={{ display: "grid", gap: 10 }}>
@@ -134,7 +140,7 @@ export default function Admin() {
               <button className="btn btnOutline" style={{ width: "auto" }} onClick={() => set((d) => { d.faqs.splice(i, 1); })}>Delete</button>
             </div></div>)}
           <button className="btn btnOutline" onClick={() => set((d) => { d.faqs.push({ q: "New question?", a: "Answer…" }); })}>+ Add FAQ</button>
-          <button className="btn btnAccent" onClick={() => save()}>Save FAQ</button></div>}
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save FAQ"}</button></div>}
 
         {tab === "footer" && <div className="adminCard"><h2>Footer & company</h2>
           {(["address", "phone", "email", "whatsapp", "facebook", "youtube", "linkedin"] as const).map((k) =>
@@ -144,7 +150,7 @@ export default function Admin() {
           <label>Left text<textarea rows={2} value={c.features.leftText} onChange={(e) => set((d) => { d.features.leftText = e.target.value; })} /></label>
           <label>Integrations (comma separated)<input value={c.features.integrations.join(", ")}
             onChange={(e) => set((d) => { d.features.integrations = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
-          <button className="btn btnAccent" onClick={() => save()}>Save</button></div>}
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save"}</button></div>}
 
         {tab === "leads" && <div className="adminCard"><h2>Leads</h2>
           {leads.length === 0 && <p style={{ color: "var(--gray)" }}>No leads yet. Newsletter, signup and contact submissions will appear here.</p>}
@@ -162,7 +168,7 @@ export default function Admin() {
           <label>Trial days<input type="number" value={c.brand.trialDays} onChange={(e) => set((d) => { d.brand.trialDays = Number(e.target.value); })} /></label>
           <label>Announcement bar (empty = hidden)<input value={c.brand.announcement} onChange={(e) => set((d) => { d.brand.announcement = e.target.value; })} /></label>
           <ImageUpload label="Brand logo override (empty = built-in Menova logo; any image is auto-converted to WebP)" value={c.brand.logoUrl || ""} maxDimension={1200} onChange={(url) => set((d) => { d.brand.logoUrl = url; })} />
-          <button className="btn btnAccent" onClick={() => save()}>Save settings</button>
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save settings"}</button>
           <hr style={{ borderColor: "var(--line)" }} />
           <p style={{ color: "var(--gray)" }}>Admin password is set via Vercel env vars (ADMIN_EMAIL, ADMIN_PASSWORD_HASH). EPS payment keys go in EPS_* env vars when Fahim receives them — checkout shows “coming soon” until then.</p>
           <button className="btn btnOutline" onClick={() => { if (confirm("Reset all content to defaults?")) save(true); }}>Reset to defaults</button></div>}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { uploadImage } from "@/lib/image";
+import { BrandSpinner } from "@/components/BrandLoader";
 
 /** Reusable admin image upload: pick any image → auto-resized + converted
  *  to WebP in the browser → uploaded to Supabase Storage → public URL.
@@ -46,7 +47,7 @@ export default function ImageUpload({
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <label className="btn btnOutline" style={{ width: "auto", cursor: "pointer" }}>
-          {busy ? "Optimizing…" : "Upload image (auto WebP)"}
+          {busy ? <><BrandSpinner /> Optimizing…</> : "Upload image (auto WebP)"}
           <input type="file" accept="image/*" hidden disabled={busy}
             onChange={(e) => pick(e.target.files?.[0])} />
         </label>
