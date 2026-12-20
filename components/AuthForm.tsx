@@ -58,16 +58,16 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <main className="authWrap">
       <section className="authSide">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="logoImgDark" src="/brand/logo-dark.webp" alt="Menova — Born To Build" />
-        <h1>{isSignup ? "Start your online store today" : "Welcome back to Menova"}</h1>
-        <p>Products, orders, bKash/Nagad payments and courier delivery — everything in one dashboard, built for Bangladesh businesses.</p>
-        <ul>
-          <li>✓ Free consultation — price based on your project</li>
-          <li>✓ No monthly subscription</li>
-          <li>✓ bKash, Nagad, Pathao &amp; Steadfast ready</li>
-          <li>✓ Bangla + English support</li>
-        </ul>
+        <div className="authSideContent">
+          <h1>{isSignup ? "Start your online store today" : "Welcome back to Menova"}</h1>
+          <p>Products, orders, bKash/Nagad payments and courier delivery — everything in one dashboard, built for Bangladesh businesses.</p>
+          <ul>
+            <li>✓ Free consultation — price based on your project</li>
+            <li>✓ No monthly subscription</li>
+            <li>✓ bKash, Nagad, Pathao &amp; Steadfast ready</li>
+            <li>✓ Bangla + English support</li>
+          </ul>
+        </div>
       </section>
       <section className="authCard">
         <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src="/brand/logo.webp" alt="Menova — Born To Build" /></a>
