@@ -425,3 +425,54 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
   .supportBubble,.supportDot,.supportOnline,.supportTyping i{animation:none}
   .supportPanel,.supportMsg,.supportLead{animation:none}
 }
+
+/* ===== UI polish pass (ibelick baseline-ui / improve-ui / a11y / motion) ===== */
+:root{--gray:#4b5563;--line:#e2e8f0}
+h1,h2,h3,h4{text-wrap:balance}
+p,li,.sub{text-wrap:pretty}
+.stats strong,.price,.kpis strong,.rows li{font-variant-numeric:tabular-nums}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+img{max-width:100%}
+::placeholder{color:#8a94a6}
+/* consistent rhythm + hierarchy */
+.section{padding-top:88px}
+.section h2{line-height:1.12}
+.card h3,.plan h3{line-height:1.25}
+.card p,.plan>p,.faqItem p{line-height:1.65}
+.hero>p{line-height:1.65}
+.sub{line-height:1.65}
+.btn{min-height:44px}
+.btnLg{min-height:52px}
+.langToggle button{min-height:36px;padding:7px 15px}
+.tabs button,.duration button{min-height:42px}
+.faqItem>button{min-height:56px;align-items:center}
+.footGrid a,.footGrid>div>button{padding:7px 0}
+input,textarea,select{min-height:46px}
+textarea{min-height:auto}
+.closeX{width:40px;height:40px;display:grid;place-items:center;border-radius:50%}
+.closeX:hover{background:#f1f5f9;color:var(--navy)}
+.burger{width:42px;height:42px;display:none;place-items:center;border-radius:11px}
+@media(max-width:1020px){.burger{display:grid}}
+/* focus visibility (a11y) */
+:focus-visible{outline:3px solid rgba(28,115,164,.55);outline-offset:2px;border-radius:6px}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;border-color:var(--brand-blue);box-shadow:0 0 0 3px rgba(28,115,164,.22)}
+/* dvh + safe areas (baseline) */
+.adminWrap,.loginWrap,.brandRouteLoading{min-height:100dvh}
+.modal{max-height:calc(100dvh - 36px)}
+.supportBubble{right:max(22px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom))}
+.supportPanel{right:max(22px,env(safe-area-inset-right))}
+@media(max-width:560px){.supportBubble{right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom))}}
+/* shadow/border consistency, calmer surfaces */
+.card,.plan,.faqItem,.adminCard,.leadRow{box-shadow:0 1px 2px rgba(15,47,74,.04)}
+.dashMock,.tabPanel,.loginCard{box-shadow:0 24px 55px rgba(15,47,74,.12)}
+.header{box-shadow:0 1px 0 rgba(15,47,74,.02)}
+/* motion performance: smaller blur, compositor-only hovers */
+.orb{filter:blur(38px);opacity:.42}
+.brandLoaderGlow{filter:blur(8px)}
+.btn,.card,.plan,.tiles span,.chips span{will-change:auto}
+@media(hover:none){.card:hover,.plan:hover,.btn:hover{transform:none}}
+/* admin density/consistency */
+.adminMain h1{line-height:1.15}
+.adminCard label{line-height:1.4}
+.adminSide button{min-height:44px;display:flex;align-items:center}
+.leadRow{align-items:center}

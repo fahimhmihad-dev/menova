@@ -92,7 +92,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
           </div>
           <button className="contactLink" onClick={() => setModal("contact")}>☎ {t.contact}</button>
           <a className="btn btnAccent" href="/admin">{t.login}</a>
-          <button className="burger" aria-label="Menu" onClick={() => setMenu(!menu)}>☰</button>
+          <button className="burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button>
         </div>
       </header>
 
@@ -180,7 +180,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
         <div className="faqList">
           {faqs.map((f, i) => (
             <div className={`faqItem ${openFaq === i ? "open" : ""}`} key={i}>
-              <button onClick={() => setOpenFaq(openFaq === i ? -1 : i)} aria-expanded={openFaq === i}>{f.q}<span>+</span></button>
+              <button onClick={() => setOpenFaq(openFaq === i ? -1 : i)} aria-expanded={openFaq === i}>{f.q}<span aria-hidden>+</span></button>
               <div className="faqBody"><div><p>{f.a}</p></div></div>
             </div>))}
           {c.faqs.length > 5 && !showAllFaq && <button className="textLink" onClick={() => setShowAllFaq(true)}>{t.moreQ}</button>}
@@ -198,7 +198,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
           <div><a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /></a>
             <p>Get growth tips for your online store, once a month. No spam.</p>
             <form className="newsForm" onSubmit={(e) => { e.preventDefault(); submitLead("newsletter", e.currentTarget); }}>
-              <input name="email" type="email" required placeholder="Your email" /><button className="btn btnBlack" disabled={!!sending}>{sending === "newsletter" ? <><BrandSpinner /> Sending…</> : "Subscribe"}</button></form>
+              <input name="email" type="email" required placeholder="Your email" aria-label="Email address" /><button className="btn btnBlack" disabled={!!sending}>{sending === "newsletter" ? <><BrandSpinner /> Sending…</> : "Subscribe"}</button></form>
             {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}</div>
           <div><h4>Company</h4>{nav.map(([l, h]) => <a key={l} href={h}>{l}</a>)}<a href="#pricing">{t.pricing}</a></div>
           <div><h4>Resources</h4><button onClick={() => setModal("guide")}>Store Setup Guide</button><a href="#faq">Help Center / FAQ</a><a href="#features">Features</a><a href="#dashboard">Dashboard</a></div>
@@ -214,18 +214,18 @@ export default function Landing({ initial }: { initial: SiteContent }) {
 
       {modal && (
         <div className="overlay" onClick={() => setModal(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <button className="closeX" onClick={() => setModal(null)}>×</button>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setModal(null)}>
+            <button className="closeX" aria-label="Close" autoFocus onClick={() => setModal(null)}>×</button>
             {modal === "video" && <><h3>How {c.brand.name} works</h3><div className="videoBox">▶<p>Demo video coming soon — admin can add the YouTube link later.</p></div></>}
             {modal === "guide" && <><h3>Store setup guide</h3><ol className="guideList">{c.steps.map((s, i) => <li key={i}><b>{s.title}</b> — {s.text}</li>)}</ol></>}
             {(modal === "signup" || modal === "contact") && (
               <><h3>{modal === "signup" ? `Start your ${c.brand.trialDays}-day free trial` : t.contact}</h3>
               {planPick && <p className="sub left">Plan: <b>{planPick.name}</b>{planPick.monthlyBdt > 0 && <> — ৳{bnNum(planPick.monthlyBdt)}/month · EPS payment gateway coming soon</>}</p>}
               <form className="form" onSubmit={(e) => { e.preventDefault(); submitLead(modal, e.currentTarget); }}>
-                <input name="name" placeholder="Your name" required />
-                <input name="email" type="email" placeholder="Email" required />
-                <input name="phone" placeholder="Phone / WhatsApp" />
-                {modal === "contact" && <textarea name="message" placeholder="Your message" rows={4} />}
+                <input name="name" placeholder="Your name" required aria-label="Your name" />
+                <input name="email" type="email" placeholder="Email" required aria-label="Email" />
+                <input name="phone" placeholder="Phone / WhatsApp" aria-label="Phone or WhatsApp" />
+                {modal === "contact" && <textarea name="message" placeholder="Your message" rows={4} aria-label="Your message" />}
                 <button className="btn btnAccent btnLg" disabled={!!sending}>{sending ? <><BrandSpinner /> Sending…</> : modal === "signup" ? t.startFree : "Send message"}</button>
                 {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}
               </form></>)}
