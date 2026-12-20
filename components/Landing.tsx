@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Plan, SiteContent } from "@/lib/types";
 import { Reveal, CountUp } from "@/components/Reveal";
 import { BrandSpinner } from "@/components/BrandLoader";
@@ -15,6 +15,25 @@ function LogoChip({ name }: { name: string }) {
 }
 type Modal = null | "video" | "signup" | "login" | "contact" | "guide";
 
+/* Hero storefront product icons (inline SVG, stroke style) */
+const HV_ICONS: Record<string, ReactNode> = {
+  shirt: <><path d="M8.5 3.5 3 7l2.2 3.2L7 9v11.5h10V9l1.8 1.2L21 7l-5.5-3.5a3.2 3.2 0 0 1-7 0Z" /><path d="M7 15h10" /></>,
+  buds: <><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="2.8" y="13.5" width="4.4" height="7" rx="2.2" /><rect x="16.8" y="13.5" width="4.4" height="7" rx="2.2" /><path d="M19 20.5a3 3 0 0 1-3 1.5h-2" /></>,
+  bag: <><path d="M5 8h14l-1.2 12.5H6.2L5 8Z" /><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10" /></>,
+  watch: <><rect x="7" y="6.5" width="10" height="11" rx="3" /><path d="M10 6.5 10.6 3h2.8L14 6.5M10 17.5l.6 3.5h2.8l.6-3.5M12 9.5V12l1.8 1.2" /></>,
+  cart: <><circle cx="9.5" cy="20" r="1.4" /><circle cx="17.5" cy="20" r="1.4" /><path d="M2.5 3.5h2.2l2.5 12h10.6l2-8.5H6" /></>,
+  check: <path d="m4.5 12.5 5 5 10-11" />,
+};
+function HvIcon({ name, size = 44 }: { name: string; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{HV_ICONS[name]}</svg>;
+}
+const HV_PRODUCTS = [
+  { icon: "shirt", name: "Premium Panjabi", price: "৳1,450", old: "৳1,850", cls: "hvTileOrange" },
+  { icon: "buds", name: "Wireless Earbuds", price: "৳1,999", old: "৳2,499", cls: "hvTileBlue" },
+  { icon: "bag", name: "Leather Tote Bag", price: "৳850", old: "৳1,100", cls: "hvTileNavy" },
+  { icon: "watch", name: "Smart Watch", price: "৳2,499", old: "৳3,199", cls: "hvTileTeal" },
+];
+
 const T = {
   en: { home: "Home", pricing: "Packages", websites: "Websites", landing: "Landing Page", custom: "Custom Site", about: "About Us", contact: "Contact us", login: "Login",
     stepsH: "Simple steps to launch your online store", stepsS: "No coding or technical skills needed. Build, customize and grow in a few steps.",
@@ -23,7 +42,8 @@ const T = {
     faqEyebrow: "FAQ", faqH: "Your questions, answered", faqS: "Everything you need to know about launching and growing your store.",
     support: "Contact Support", moreQ: "See more questions", startFree: "Get a free quote", getStarted: "Get a quote", contactPrice: "Contact for price", quoteNote: "Price depends on your website project — we confirm it after discussing your requirements.",
     noCard: "Free consultation", trial: "project-based price", cancel: "No monthly subscription", popular: "Popular",
-    finalH: "Everything you need to run and grow your online business", startSelling: "Start Selling", aboutEyebrow: "About Menova", whatWeDo: "What we build for you", howWeWork: "How we work", process: ["Consultation", "Design", "Development", "Review", "Live"] },
+    finalH: "Everything you need to run and grow your online business", startSelling: "Start Selling", aboutEyebrow: "About Menova", whatWeDo: "What we build for you", howWeWork: "How we work", process: ["Consultation", "Design", "Development", "Review", "Live"],
+    hvSale: "Eid Collection 2026", hvOff: "Up to 30% off — cash on delivery", hvShop: "Shop now", hvOrder: "Order Now", hvNewOrder: "New order received", hvPaid: "bKash payment successful", hvDelivery: "Pathao delivery booked", hvSales: "Today's sales", hvJustNow: "Just now", hvStore: "Rongdhonu Fashion" },
   bn: { home: "হোম", pricing: "প্যাকেজ", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
     stepsH: "অনলাইন স্টোর চালুর সহজ ধাপ", stepsS: "কোডিং জানা লাগবে না। কয়েক ধাপেই স্টোর তৈরি, কাস্টমাইজ ও বড় করুন।",
     guide: "সম্পূর্ণ সেটআপ গাইড দেখুন", builtH: "প্রতিটি ই-কমার্স ব্যবসার জন্য তৈরি", dashH: "আপনার স্টোর অ্যাডমিন। পুরো ব্যবসা এক জায়গায়।",
@@ -31,7 +51,8 @@ const T = {
     faqEyebrow: "জিজ্ঞাসা", faqH: "আপনার প্রশ্নের উত্তর", faqS: "স্টোর চালু ও বড় করা নিয়ে যা জানা দরকার।",
     support: "সাপোর্টে যোগাযোগ", moreQ: "আরো প্রশ্ন দেখুন", startFree: "ফ্রি কোট নিন", getStarted: "কোট নিন", contactPrice: "দামের জন্য যোগাযোগ করুন", quoteNote: "দাম আপনার ওয়েবসাইট প্রজেক্টের উপর নির্ভর করে — প্রয়োজন আলোচনার পর আমরা দাম জানিয়ে দেব।",
     noCard: "ফ্রি পরামর্শ", trial: "প্রজেক্টভিত্তিক দাম", cancel: "মাসিক সাবস্ক্রিপশন নেই", popular: "জনপ্রিয়",
-    finalH: "অনলাইন ব্যবসা চালানো ও বড় করার সবকিছু এক জায়গায়", startSelling: "বিক্রি শুরু করুন", aboutEyebrow: "Menova সম্পর্কে", whatWeDo: "আমরা যা তৈরি করি", howWeWork: "আমরা যেভাবে কাজ করি", process: ["পরামর্শ", "ডিজাইন", "ডেভেলপমেন্ট", "রিভিউ", "লাইভ"] },
+    finalH: "অনলাইন ব্যবসা চালানো ও বড় করার সবকিছু এক জায়গায়", startSelling: "বিক্রি শুরু করুন", aboutEyebrow: "Menova সম্পর্কে", whatWeDo: "আমরা যা তৈরি করি", howWeWork: "আমরা যেভাবে কাজ করি", process: ["পরামর্শ", "ডিজাইন", "ডেভেলপমেন্ট", "রিভিউ", "লাইভ"],
+    hvSale: "ঈদ কালেকশন ২০২৬", hvOff: "৩০% পর্যন্ত ছাড় — ক্যাশ অন ডেলিভারি", hvShop: "কিনুন", hvOrder: "অর্ডার করুন", hvNewOrder: "নতুন অর্ডার এসেছে", hvPaid: "বিকাশ পেমেন্ট সফল", hvDelivery: "পাঠাও ডেলিভারি বুক হয়েছে", hvSales: "আজকের বিক্রি", hvJustNow: "এইমাত্র", hvStore: "রংধনু ফ্যাশন" },
 } as const;
 
 
@@ -98,14 +119,64 @@ export default function Landing({ initial }: { initial: SiteContent }) {
         <h1 className="heroAnim" style={{ animationDelay: ".12s" }}>{c.hero.titleLine1}<br />{c.hero.titleLine2} <span className="accentText">{c.hero.accentWord}</span></h1>
         <p className="heroAnim" style={{ animationDelay: ".24s" }}>{c.hero.subtitle}</p>
         <button className="btn btnBlack btnLg heroAnim" style={{ animationDelay: ".36s" }} onClick={() => { setPlanPick(null); setMsg(""); setModal("contact"); }}>{c.hero.cta} <span className="dot" /></button>
-        <div className="dashFloat heroAnim" style={{ animationDelay: ".5s" }}><div className="dashMock">
-          <aside><b>{c.brand.name}</b>{["Dashboard", "Orders", "Products", "Customers", "Analytics", "Settings"].map((x) => <span key={x} className={x === "Dashboard" ? "on" : ""}>{x}</span>)}</aside>
-          <div className="dashMain">
-            <div className="kpis">{[["Today's sales", "৳48,250"], ["Orders", "132"], ["Products", "486"], ["Visitors", "3,204"]].map(([k, v]) => <div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
-            <div className="chart">{[35, 55, 42, 70, 58, 86, 64, 95].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</div>
+        <div className="heroVisual heroAnim" style={{ animationDelay: ".5s" }} role="img" aria-label={lang === "bn" ? "Menova দিয়ে তৈরি অনলাইন স্টোরের উদাহরণ" : "Example online store built with Menova"}>
+          <div className="storeWindow" aria-hidden="true">
+            <div className="browserBar"><span className="bDots"><i /><i /><i /></span><span className="urlPill">🔒 rongdhonu.com.bd</span><span className="bSpacer" /></div>
+            <div className="storeHead">
+              <b><span className="storeMark">R</span>{t.hvStore}</b>
+              <span className="storeNav"><span>Home</span><span>Shop</span><span>Offers</span><span>Contact</span></span>
+              <span className="storeCart"><HvIcon name="cart" size={19} /><em>2</em></span>
+            </div>
+            <div className="storeBanner">
+              <div><strong>{t.hvSale}</strong><small>{t.hvOff}</small></div>
+              <span className="shopPill">{t.hvShop} →</span>
+            </div>
+            <div className="hvGrid">
+              {HV_PRODUCTS.map((p) => (
+                <div className="hvCard" key={p.name}>
+                  <div className={`hvTile ${p.cls}`}><HvIcon name={p.icon} /></div>
+                  <b>{p.name}</b>
+                  <span className="hvPrice">{p.price} <s>{p.old}</s></span>
+                  <span className="hvOrder">{t.hvOrder}</span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="floatChips">{["bKash", "Nagad", "Pathao", "Steadfast"].map((x) => <span key={x}>{x}</span>)}</div>
-        </div></div>
+
+          <div className="phoneMock" aria-hidden="true">
+            <span className="phoneNotch" />
+            <div className="phoneHead"><span className="storeMark">R</span><b>{t.hvStore}</b><span className="storeCart"><HvIcon name="cart" size={15} /><em>2</em></span></div>
+            <div className="phoneBanner"><strong>{t.hvSale}</strong><small>{t.hvOff}</small></div>
+            <div className="phoneGrid">
+              {HV_PRODUCTS.slice(0, 2).map((p) => (
+                <div className="phoneCard" key={p.name}>
+                  <div className={`hvTile ${p.cls}`}><HvIcon name={p.icon} size={30} /></div>
+                  <b>{p.name}</b><span className="hvPrice">{p.price}</span>
+                </div>
+              ))}
+            </div>
+            <div className="phoneNav"><span className="on">⌂</span><span>▦</span><span>🛒</span><span>◉</span></div>
+          </div>
+
+          <div className="hvNote hvNoteOrder" aria-hidden="true">
+            <span className="hvNoteIcon hvNoteGreen"><HvIcon name="check" size={17} /></span>
+            <span><b>{t.hvNewOrder}</b><small>৳1,250 · {t.hvJustNow}</small></span>
+          </div>
+          <div className="hvNote hvNoteBkash" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/bkash.webp" alt="" />
+            <span><b>{t.hvPaid}</b><small>৳1,250 · {t.hvJustNow}</small></span>
+          </div>
+          <div className="hvNote hvNotePathao" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/pathao.webp" alt="" />
+            <span><b>{t.hvDelivery}</b><small>Dhaka · {t.hvJustNow}</small></span>
+          </div>
+          <div className="hvKpi" aria-hidden="true">
+            <span><small>{t.hvSales}</small><b>৳48,250</b></span>
+            <span className="hvBars">{[35, 55, 42, 70, 58, 86, 95].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</span>
+          </div>
+        </div>
       </section>
 
       <section className="section" id="steps">
@@ -171,7 +242,6 @@ export default function Landing({ initial }: { initial: SiteContent }) {
           <Reveal><div className="aboutVisual">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/auth-bg.webp" alt="" loading="lazy" />
-            <div className="aboutVisualCard">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/brand/logo-stacked.webp" alt={`${c.brand.name} — Born To Build`} loading="lazy" /></div>
           </div></Reveal>
           <Reveal delay={120}><div className="aboutText">
             <span className="eyebrow">{t.aboutEyebrow}</span>
