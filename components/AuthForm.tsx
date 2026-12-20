@@ -1,0 +1,109 @@
+"use client";
+import { useEffect, useState } from "react";
+import { BrandSpinner } from "./BrandLoader";
+import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
+
+export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
+  const [name, setName] = useState("");
+  const [storeName, setStoreName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [plan, setPlan] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setPlan(q.get("plan") || "");
+    // Already logged in? Go straight to dashboard.
+    const sb = getBrowserSupabase();
+    sb?.auth.getSession().then(({ data }) => {
+      if (data.session) window.location.href = "/dashboard";
+    });
+  }, []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(""); setNotice("");
+    const sb = getBrowserSupabase();
+    if (!sb) { setError("Login is not set up yet. Please contact Menova support."); return; }
+    setBusy(true);
+    try {
+      if (mode === "login") {
+        const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw error;
+        window.location.href = "/dashboard";
+      } else {
+        const { data, error } = await sb.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { data: { name: name.trim(), store_name: storeName.trim(), plan } },
+        });
+        if (error) throw error;
+        if (data.session) {
+          // No email confirmation required — create profile/store right away.
+          await ensureProfileStore(sb, data.session.user.id, name, storeName, email);
+          window.location.href = "/dashboard";
+        } else {
+          setNotice("Account created! Please check your email and click the confirmation link, then log in. (Email na pele spam folder check korun.)");
+        }
+      }
+    } catch (err) {
+      setError(friendlyAuthError(err instanceof Error ? err.message : "Something went wrong."));
+    } finally { setBusy(false); }
+  }
+
+  const isSignup = mode === "signup";
+  return (
+    <main className="authWrap">
+      <section className="authSide">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="logoImgDark" src="/brand/logo-dark.webp" alt="Menova — Born To Build" />
+        <h1>{isSignup ? "Start your online store today" : "Welcome back to Menova"}</h1>
+        <p>Products, orders, bKash/Nagad payments and courier delivery — everything in one dashboard, built for Bangladesh businesses.</p>
+        <ul>
+          <li>✓ 30-day free trial, no card needed</li>
+          <li>✓ bKash, Nagad, Pathao &amp; Steadfast ready</li>
+          <li>✓ Bangla + English support</li>
+        </ul>
+      </section>
+      <section className="authCard">
+        <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src="/brand/logo.webp" alt="Menova — Born To Build" /></a>
+        <h2>{isSignup ? "Create your account" : "Log in to your store"}</h2>
+        {plan && isSignup && <p className="planBadge">Selected plan: {plan}</p>}
+        <form onSubmit={submit} className="authForm">
+          {isSignup && <>
+            <label>Your name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fahim" autoComplete="name" /></label>
+            <label>Store name<input required value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="e.g. Fahim Fashion" /></label>
+          </>}
+          <label>Email<input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
+          <label>Password<input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" autoComplete={isSignup ? "new-password" : "current-password"} /></label>
+          {error && <p className="authError" role="alert">{error}</p>}
+          {notice && <p className="authNotice" role="status">{notice}</p>}
+          <button className="btn btnAccent btnLg" disabled={busy} style={{ width: "100%" }}>
+            {busy ? <><BrandSpinner /> Please wait…</> : isSignup ? "Start for free" : "Login"}
+          </button>
+        </form>
+        <p className="authSwitch">
+          {isSignup ? <>Already have an account? <a href="/login">Login</a></> : <>New to Menova? <a href="/signup">Create account</a></>}
+        </p>
+      </section>
+    </main>
+  );
+}
+
+/** Best-effort profile+store creation; dashboard also ensures these exist,
+ *  so a missing table here never blocks signup. */
+export async function ensureProfileStore(
+  sb: NonNullable<ReturnType<typeof getBrowserSupabase>>,
+  userId: string, name: string, storeName: string, email: string
+) {
+  try {
+    await sb.from("profiles").upsert({ id: userId, name: name || null, email });
+    const { data: existing } = await sb.from("stores").select("id").eq("owner_id", userId).limit(1);
+    if (!existing?.length) {
+      await sb.from("stores").insert({ owner_id: userId, name: storeName || "My Store" });
+    }
+  } catch { /* tables may not exist yet — dashboard handles it */ }
+}

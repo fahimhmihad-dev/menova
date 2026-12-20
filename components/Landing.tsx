@@ -69,8 +69,8 @@ export default function Landing({ initial }: { initial: SiteContent }) {
     finally { setSending(""); }
   }
 
-  async function checkout(plan: Plan) {
-    setPlanPick(plan); setModal("signup");
+  function checkout(plan: Plan) {
+    window.location.href = `/signup?plan=${encodeURIComponent(plan.name)}`;
   }
 
   const nav = [
@@ -91,7 +91,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <button className={lang === "bn" ? "on" : ""} onClick={() => setLang("bn")}>BN</button>
           </div>
           <button className="contactLink" onClick={() => setModal("contact")}>☎ {t.contact}</button>
-          <a className="btn btnAccent" href="/admin">{t.login}</a>
+          <a className="btn btnAccent" href="/login">{t.login}</a>
           <button className="burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button>
         </div>
       </header>
@@ -101,7 +101,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
         <button className="pillBadge heroAnim" onClick={() => setModal("video")}>▶ {c.hero.badge}</button>
         <h1 className="heroAnim" style={{ animationDelay: ".12s" }}>{c.hero.titleLine1}<br />{c.hero.titleLine2} <span className="accentText">{c.hero.accentWord}</span></h1>
         <p className="heroAnim" style={{ animationDelay: ".24s" }}>{c.hero.subtitle}</p>
-        <button className="btn btnBlack btnLg heroAnim" style={{ animationDelay: ".36s" }} onClick={() => { setPlanPick(null); setModal("signup"); }}>{c.hero.cta} <span className="dot" /></button>
+        <a className="btn btnBlack btnLg heroAnim" style={{ animationDelay: ".36s" }} href="/signup">{c.hero.cta} <span className="dot" /></a>
         <div className="dashFloat heroAnim" style={{ animationDelay: ".5s" }}><div className="dashMock">
           <aside><b>{c.brand.name}</b>{["Dashboard", "Orders", "Products", "Customers", "Analytics", "Settings"].map((x) => <span key={x} className={x === "Dashboard" ? "on" : ""}>{x}</span>)}</aside>
           <div className="dashMain">
@@ -150,7 +150,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             ["Tools to grow faster", "Marketing, analytics and automation built for modern merchants."]].map(([h, p]) =>
             <Reveal key={h}><article><h3>{h}</h3><p>{p}</p></article></Reveal>)}
         </div>
-        <button className="btn btnBlack btnLg" onClick={() => setModal("signup")}>{t.startFree}</button>
+        <a className="btn btnBlack btnLg" href="/signup">{t.startFree}</a>
         <p className="reassure">✓ {t.noCard} &nbsp; ✓ {c.brand.trialDays}-day {t.trial} &nbsp; ✓ {t.cancel}</p>
       </section>
 
@@ -189,7 +189,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
 
       <section className="finalCta">
         <div>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt={`${c.brand.name} — Born To Build`} style={{ marginBottom: 22 }} /><h2>{t.finalH}</h2><p>Manage products, orders, payments, delivery and marketing — all from one powerful platform.</p>
-          <button className="btn btnAccent btnLg" onClick={() => setModal("signup")}>{t.startSelling}</button></div>
+          <a className="btn btnAccent btnLg" href="/signup">{t.startSelling}</a></div>
         <div className="nodes">{["Track orders automatically", "Real-time sales reports", "Manage customers & visitors", "Sync courier delivery"].map((n) => <span key={n}><i className="nodeDot" />{n}</span>)}<div className="flowLine" aria-hidden /></div>
       </section>
 

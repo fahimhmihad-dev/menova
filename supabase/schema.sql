@@ -60,3 +60,48 @@ create policy "menova-images public read"
   to anon, authenticated
   using (bucket_id = 'menova-images');
 -- No public insert/update/delete policy: uploads happen server-side only.
+
+-- Customer accounts (Supabase Auth) --------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  name text,
+  email text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.stores (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  phone text,
+  address text,
+  plan text not null default 'trial',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid references public.stores(id) on delete cascade,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  price numeric not null default 0,
+  stock int not null default 0,
+  image_url text,
+  created_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+alter table public.stores enable row level security;
+alter table public.products enable row level security;
+drop policy if exists "profiles own" on public.profiles;
+create policy "profiles own" on public.profiles for all to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+drop policy if exists "stores own" on public.stores;
+create policy "stores own" on public.stores for all to authenticated
+  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+drop policy if exists "products own" on public.products;
+create policy "products own" on public.products for all to authenticated
+  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+-- Customer product images: authenticated users upload WebP into menova-images
+-- under their own folder (<uid>/...); public read policy already exists above.
+drop policy if exists "menova-images customer upload" on storage.objects;
+create policy "menova-images customer upload" on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'menova-images' and (storage.foldername(name))[1] = auth.uid()::text);
