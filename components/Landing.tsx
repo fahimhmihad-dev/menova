@@ -23,7 +23,7 @@ const T = {
     faqEyebrow: "FAQ", faqH: "Your questions, answered", faqS: "Everything you need to know about launching and growing your store.",
     support: "Contact Support", moreQ: "See more questions", startFree: "Get a free quote", getStarted: "Get a quote", contactPrice: "Contact for price", quoteNote: "Price depends on your website project — we confirm it after discussing your requirements.",
     noCard: "Free consultation", trial: "project-based price", cancel: "No monthly subscription", popular: "Popular",
-    finalH: "Everything you need to run and grow your online business", startSelling: "Start Selling" },
+    finalH: "Everything you need to run and grow your online business", startSelling: "Start Selling", aboutEyebrow: "About Menova", whatWeDo: "What we build for you", howWeWork: "How we work", process: ["Consultation", "Design", "Development", "Review", "Live"] },
   bn: { home: "হোম", pricing: "প্যাকেজ", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
     stepsH: "অনলাইন স্টোর চালুর সহজ ধাপ", stepsS: "কোডিং জানা লাগবে না। কয়েক ধাপেই স্টোর তৈরি, কাস্টমাইজ ও বড় করুন।",
     guide: "সম্পূর্ণ সেটআপ গাইড দেখুন", builtH: "প্রতিটি ই-কমার্স ব্যবসার জন্য তৈরি", dashH: "এক ড্যাশবোর্ডেই পুরো ব্যবসা।",
@@ -31,7 +31,7 @@ const T = {
     faqEyebrow: "জিজ্ঞাসা", faqH: "আপনার প্রশ্নের উত্তর", faqS: "স্টোর চালু ও বড় করা নিয়ে যা জানা দরকার।",
     support: "সাপোর্টে যোগাযোগ", moreQ: "আরো প্রশ্ন দেখুন", startFree: "ফ্রি কোট নিন", getStarted: "কোট নিন", contactPrice: "দামের জন্য যোগাযোগ করুন", quoteNote: "দাম আপনার ওয়েবসাইট প্রজেক্টের উপর নির্ভর করে — প্রয়োজন আলোচনার পর আমরা দাম জানিয়ে দেব।",
     noCard: "ফ্রি পরামর্শ", trial: "প্রজেক্টভিত্তিক দাম", cancel: "মাসিক সাবস্ক্রিপশন নেই", popular: "জনপ্রিয়",
-    finalH: "অনলাইন ব্যবসা চালানো ও বড় করার সবকিছু এক জায়গায়", startSelling: "বিক্রি শুরু করুন" },
+    finalH: "অনলাইন ব্যবসা চালানো ও বড় করার সবকিছু এক জায়গায়", startSelling: "বিক্রি শুরু করুন", aboutEyebrow: "Menova সম্পর্কে", whatWeDo: "আমরা যা তৈরি করি", howWeWork: "আমরা যেভাবে কাজ করি", process: ["পরামর্শ", "ডিজাইন", "ডেভেলপমেন্ট", "রিভিউ", "লাইভ"] },
 } as const;
 
 
@@ -50,6 +50,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const accent = c.brand.accent || "#ea481d";
   const faqs = showAllFaq ? c.faqs : c.faqs.slice(0, 5);
   const plans = c.pricing.plans;
+  const about = c.about;
 
   async function submitLead(kind: string, form: HTMLFormElement) {
     if (sending) return;
@@ -69,7 +70,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   }
 
   const nav = [
-    [t.home, "#top"], [t.pricing, "#packages"], [t.websites, "#features"], [t.landing, "#dashboard"], [t.custom, "#steps"], [t.about, "#faq"],
+    [t.home, "#top"], [t.pricing, "#packages"], [t.websites, "#features"], [t.landing, "#dashboard"], [t.custom, "#steps"], [t.about, "#about"],
   ] as const;
 
   return (
@@ -164,6 +165,33 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             </article></Reveal>))}
         </div>
       </section>
+
+      {about && <section className="section aboutWrap" id="about">
+        <div className="aboutGrid">
+          <Reveal><div className="aboutVisual">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/auth-bg.webp" alt="" loading="lazy" />
+            <div className="aboutVisualCard">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/brand/logo-stacked.webp" alt={`${c.brand.name} — Born To Build`} loading="lazy" /></div>
+          </div></Reveal>
+          <Reveal delay={120}><div className="aboutText">
+            <span className="eyebrow">{t.aboutEyebrow}</span>
+            <h2>{lang === "bn" ? about.headingBn : about.heading}</h2>
+            <p>{lang === "bn" ? about.bodyBn : about.body}</p>
+            <h3>{t.whatWeDo}</h3>
+            <ul className="aboutServices">{(lang === "bn" ? about.servicesBn : about.services).map((s) => <li key={s}>✓ {s}</li>)}</ul>
+            <button className="btn btnAccent btnLg" onClick={() => { setPlanPick(null); setMsg(""); setModal("contact"); }}>{t.startFree}</button>
+            <p className="reassure">✓ {t.noCard} &nbsp; ✓ {t.trial} &nbsp; ✓ {t.cancel}</p>
+          </div></Reveal>
+        </div>
+        <div className="aboutProcess" aria-label={t.howWeWork}>
+          <h3>{t.howWeWork}</h3>
+          <ol>{t.process.map((p, i) => <li key={p}><span>{i + 1}</span>{p}</li>)}</ol>
+        </div>
+        <div className="grid3 aboutValues">
+          {about.values.map((v, i) => <Reveal key={v.title} delay={i * 110}><article className="card" style={{ height: "100%" }}>
+            <h3>{lang === "bn" ? v.titleBn : v.title}</h3><p>{lang === "bn" ? v.textBn : v.text}</p></article></Reveal>)}
+        </div>
+      </section>}
 
       <section className="section faqWrap" id="faq">
         <div className="faqLeft"><span className="eyebrow">{t.faqEyebrow}</span><h2>{t.faqH}</h2><p className="sub left">{t.faqS}</p>

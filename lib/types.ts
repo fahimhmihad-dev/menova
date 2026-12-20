@@ -23,6 +23,12 @@ export interface SiteContent {
   pricing: { heading: string; sub: string; plans: Plan[] }; // "pricing" key kept for stored-content compatibility; UI calls these Packages
   faqs: Faq[];
   footer: { address: string; phone: string; email: string; whatsapp: string; facebook: string; youtube: string; linkedin: string };
+  /** About Us (optional for backward compatibility with saved content). */
+  about?: {
+    heading: string; headingBn: string; body: string; bodyBn: string;
+    services: string[]; servicesBn: string[];
+    values: { title: string; text: string; titleBn: string; textBn: string }[];
+  };
   /** Support chatbot (optional for backward compatibility with saved content). */
   support?: { greeting: string; fallback: string };
 }

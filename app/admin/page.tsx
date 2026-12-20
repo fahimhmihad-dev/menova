@@ -7,7 +7,7 @@ import PasswordInput from "@/components/PasswordInput";
 import BrandLoader, { BrandSpinner } from "@/components/BrandLoader";
 import AdminClients from "@/components/AdminClients";
 
-type Tab = "overview" | "clients" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
+type Tab = "overview" | "clients" | "hero" | "about" | "pricing" | "faq" | "footer" | "leads" | "settings";
 
 export default function Admin() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -70,7 +70,7 @@ export default function Admin() {
   const c = content;
   const set = (fn: (draft: SiteContent) => void) => { const d = structuredClone(c); fn(d); setContent(d); };
 
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["clients", "Clients"], ["hero", "Hero & Stats"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["clients", "Clients"], ["hero", "Hero & Stats"], ["about", "About Us"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
 
   return (
     <div className="adminWrap" style={{ ["--accent" as string]: c.brand.accent }}>
@@ -116,6 +116,28 @@ export default function Admin() {
             <label>Step {i + 1} title<input value={s.title} onChange={(e) => set((d) => { d.steps[i].title = e.target.value; })} /></label>
             <label>Text<textarea rows={2} value={s.text} onChange={(e) => set((d) => { d.steps[i].text = e.target.value; })} /></label></div>)}
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save"}</button></div>}
+
+        {tab === "about" && c.about && <div className="adminCard"><h2>About Us</h2>
+          <div className="row2">
+            <label>Heading (EN)<input value={c.about.heading} onChange={(e) => set((d) => { d.about!.heading = e.target.value; })} /></label>
+            <label>Heading (BN)<input value={c.about.headingBn} onChange={(e) => set((d) => { d.about!.headingBn = e.target.value; })} /></label>
+          </div>
+          <label>Body (EN)<textarea rows={4} value={c.about.body} onChange={(e) => set((d) => { d.about!.body = e.target.value; })} /></label>
+          <label>Body (BN)<textarea rows={4} value={c.about.bodyBn} onChange={(e) => set((d) => { d.about!.bodyBn = e.target.value; })} /></label>
+          <div className="row2">
+            <label>Services (EN, one per line)<textarea rows={6} value={c.about.services.join("\n")} onChange={(e) => set((d) => { d.about!.services = e.target.value.split("\n"); })} /></label>
+            <label>Services (BN, one per line)<textarea rows={6} value={c.about.servicesBn.join("\n")} onChange={(e) => set((d) => { d.about!.servicesBn = e.target.value.split("\n"); })} /></label>
+          </div>
+          <h2>Values</h2>
+          {c.about.values.map((v, i) => <div key={i} style={{ display: "grid", gap: 10 }}>
+            <div className="row2">
+              <label>Value {i + 1} title (EN)<input value={v.title} onChange={(e) => set((d) => { d.about!.values[i].title = e.target.value; })} /></label>
+              <label>Title (BN)<input value={v.titleBn} onChange={(e) => set((d) => { d.about!.values[i].titleBn = e.target.value; })} /></label>
+            </div>
+            <label>Text (EN)<textarea rows={2} value={v.text} onChange={(e) => set((d) => { d.about!.values[i].text = e.target.value; })} /></label>
+            <label>Text (BN)<textarea rows={2} value={v.textBn} onChange={(e) => set((d) => { d.about!.values[i].textBn = e.target.value; })} /></label>
+          </div>)}
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save About"}</button></div>}
 
         {tab === "pricing" && <div className="adminCard"><h2>Packages</h2>
           <p style={{ color: "var(--gray)" }}>No monthly subscription and no prices shown on the website — price is confirmed after contact, based on the client’s website project.</p>

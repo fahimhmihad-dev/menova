@@ -18,7 +18,14 @@ let demoLeads: Lead[] = [];
  *  Legacy fields (monthlyBdt/usd/trialDays) stay in the data for backward
  *  compatibility but are ignored by all rendering. */
 function cleanText(s: string): string {
+  // Keep the honest model statement intact ("no monthly subscription" is the
+  // truth, not a subscription claim) while removing actual subscription claims.
+  const KEEP = "\u0001KEEP_NO_SUB\u0001";
+  const KEEP2 = "\u0001KEEP_PBP\u0001";
   return s
+    .replace(/\bNo monthly subscription/g, "No monthly subscription".replace("No", "\u0001CAP\u0001"))
+    .replace(/no monthly subscription/gi, KEEP)
+    .replace(/project-based pricing/gi, KEEP2)
     .replace(/(৳|\$)\s?[\d,]+(\.\d+)?\s*(\/month|per month|monthly)?/gi, "contact for price")
     .replace(/\b\d+\s*-?\s*day\s+free\s+trial\b/gi, "free consultation")
     .replace(/\bfree\s+trial\b/gi, "free consultation")
@@ -29,7 +36,10 @@ function cleanText(s: string): string {
     .replace(/\bpricing\s+plans\b/gi, "packages")
     .replace(/\bplans\b/gi, "packages")
     .replace(/\bplan\b/gi, "package")
-    .replace(/\bpricing\b/gi, "packages & price");
+    .replace(/\bpricing\b/gi, "packages & price")
+    .split(KEEP).join("no monthly subscription")
+    .split(KEEP2).join("project-based pricing")
+    .split("\u0001CAP\u0001").join("No");
 }
 
 export function sanitizeContent(input: SiteContent): SiteContent {
@@ -55,6 +65,13 @@ export function sanitizeContent(input: SiteContent): SiteContent {
       ? { q: "How does pricing work?", a: "Menova has no monthly subscription. Choose a package and contact us — we discuss your website project first, then confirm the price based on your project requirements and inform you before any work begins." }
       : { q: cleanText(f.q), a: cleanText(f.a) },
   );
+  const about = { ...structuredClone(DEFAULT_CONTENT.about!), ...(c.about ?? {}) };
+  about.heading = cleanText(about.heading); about.body = cleanText(about.body);
+  about.services = (about.services?.length ? about.services : DEFAULT_CONTENT.about!.services).map(cleanText);
+  about.values = (about.values?.length ? about.values : DEFAULT_CONTENT.about!.values).map((v) => ({
+    ...v, title: cleanText(v.title), text: cleanText(v.text),
+  }));
+  c.about = about;
   if (c.support) c.support = { greeting: cleanText(c.support.greeting), fallback: cleanText(c.support.fallback) };
   return c;
 }

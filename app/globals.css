@@ -575,3 +575,24 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;bor
 .threadMsg p{margin-top:5px;color:var(--ink)}
 @media(max-width:760px){.dashShell{grid-template-columns:1fr}.dashSide{position:static;height:auto}.dashSide nav{display:flex;flex-wrap:wrap}.threadMsg{max-width:100%}}
 @media print{body *{visibility:hidden}.invoiceCard,.invoiceCard *{visibility:visible}.invoiceCard{position:absolute;inset:0;border:0;box-shadow:none}.noPrint{display:none!important}}
+
+/* About Us */
+.aboutWrap{text-align:left;padding-bottom:20px}
+.aboutGrid{display:grid;grid-template-columns:1fr 1.1fr;gap:44px;align-items:center}
+.aboutVisual{position:relative;border-radius:26px;overflow:hidden;box-shadow:0 24px 55px rgba(15,47,74,.18)}
+.aboutVisual>img{width:100%;height:100%;min-height:420px;object-fit:cover;display:block}
+.aboutVisual::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(15,47,74,.05),rgba(15,47,74,.55))}
+.aboutVisualCard{position:absolute;left:20px;bottom:20px;z-index:1;background:rgba(255,255,255,.94);border-radius:18px;padding:14px 18px;box-shadow:0 14px 34px rgba(15,47,74,.25)}
+.aboutVisualCard img{height:64px;width:auto;display:block}
+.aboutText h2{margin:10px 0 14px}
+.aboutText>p{color:var(--gray);line-height:1.7;font-size:17px}
+.aboutText h3{color:var(--navy);margin:26px 0 12px;font-size:19px}
+.aboutServices{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin:0 0 28px;padding:0;color:var(--navy);font-weight:600}
+.aboutProcess{margin:56px 0 8px;text-align:center}
+.aboutProcess h3{color:var(--navy);font-size:22px;margin-bottom:20px}
+.aboutProcess ol{list-style:none;display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin:0;padding:0}
+.aboutProcess li{display:flex;align-items:center;gap:9px;background:#f7fafc;border:1px solid #e0ebf2;border-radius:999px;padding:10px 18px 10px 10px;font-weight:700;color:var(--navy)}
+.aboutProcess li span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--brand-blue));color:#fff;font-size:14px}
+.aboutValues{grid-template-columns:repeat(4,1fr);margin-top:36px}
+@media(max-width:1020px){.aboutValues{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:760px){.aboutGrid{grid-template-columns:1fr;gap:28px}.aboutVisual>img{min-height:260px}.aboutServices{grid-template-columns:1fr}.aboutValues{grid-template-columns:1fr}}

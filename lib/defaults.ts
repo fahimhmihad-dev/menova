@@ -61,6 +61,20 @@ export const DEFAULT_CONTENT: SiteContent = {
     youtube: "",
     linkedin: "",
   },
+  about: {
+    heading: "Born To Build — for Bangladesh businesses",
+    headingBn: "Born To Build — বাংলাদেশের ব্যবসার জন্য",
+    body: "Menova builds eCommerce websites for Bangladesh businesses, project by project. There is no monthly subscription: you contact us, we discuss your website project, and we confirm the price based on your requirements before any work begins. From store setup to payments and courier delivery, we build it with you — and you follow every step from your client portal.",
+    bodyBn: "Menova বাংলাদেশের ব্যবসার জন্য প্রজেক্টভিত্তিক ই-কমার্স ওয়েবসাইট তৈরি করে। কোনো মাসিক সাবস্ক্রিপশন নেই: আপনি যোগাযোগ করবেন, আমরা আপনার ওয়েবসাইট প্রজেক্ট নিয়ে আলোচনা করব, এবং কাজ শুরুর আগেই প্রয়োজন অনুযায়ী দাম জানিয়ে দেব। স্টোর সেটআপ থেকে পেমেন্ট ও কুরিয়ার ডেলিভারি পর্যন্ত সব আমরা আপনার সঙ্গে তৈরি করি — আর ক্লায়েন্ট পোর্টাল থেকে প্রতিটি ধাপ দেখতে পারবেন।",
+    services: ["Online store", "Landing page", "Custom website", "bKash / Nagad / EPS payment setup", "Pathao / Steadfast courier setup", "Bangla + English support"],
+    servicesBn: ["অনলাইন স্টোর", "ল্যান্ডিং পেজ", "কাস্টম ওয়েবসাইট", "bKash / Nagad / EPS পেমেন্ট সেটআপ", "Pathao / Steadfast কুরিয়ার সেটআপ", "বাংলা + ইংরেজি সাপোর্ট"],
+    values: [
+      { title: "Honest, project-based pricing", text: "No monthly subscription and no surprise bills. The price is confirmed after discussing your project, before work starts.", titleBn: "সৎ, প্রজেক্টভিত্তিক দাম", textBn: "মাসিক সাবস্ক্রিপশন নেই, হঠাৎ বাড়তি বিলও নেই। কাজ শুরুর আগেই প্রজেক্ট আলোচনা করে দাম নিশ্চিত করা হয়।" },
+      { title: "Bangla-first support", text: "Talk to us in Bangla or English — on chat, phone or from your client portal ticket.", titleBn: "বাংলায় সাপোর্ট", textBn: "চ্যাট, ফোন বা ক্লায়েন্ট পোর্টালের টিকিটে — বাংলা বা ইংরেজিতে কথা বলুন।" },
+      { title: "Fast-loading websites", text: "Images are optimized to WebP and pages are built light, so your store loads quickly even on mobile data.", titleBn: "দ্রুত লোড হওয়া ওয়েবসাইট", textBn: "ছবি WebP-তে অপ্টিমাইজ করা ও হালকা পেজ — মোবাইল ডেটাতেও স্টোর দ্রুত খুলবে।" },
+      { title: "Transparent client portal", text: "See your project stage, quote, payments and support tickets in one place — nothing hidden.", titleBn: "স্বচ্ছ ক্লায়েন্ট পোর্টাল", textBn: "প্রজেক্টের ধাপ, কোট, পেমেন্ট ও সাপোর্ট টিকিট এক জায়গায় — কিছুই লুকানো নয়।" },
+    ],
+  },
   support: {
     greeting: "Assalamu alaikum! 👋 I'm Menova Support. Ask me about packages & price, free consultation, bKash/Nagad payment or delivery — English, Bangla or Banglish, jekono vabe.",
     fallback: "I couldn't find an exact answer for that. Our team can help — leave your name and phone number below and we'll contact you shortly. You can also ask me about packages & price, free consultation, bKash/Nagad payment or Pathao/Steadfast delivery.",
