@@ -124,10 +124,28 @@ export default function Admin() {
             </div>
             <label>Features (one per line)<textarea rows={5} value={p.features.join("\n")}
               onChange={(e) => set((d) => { d.pricing.plans[i].features = e.target.value.split("\n").filter(Boolean); })} /></label>
-            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <input type="checkbox" style={{ width: "auto" }} checked={p.popular}
-                onChange={(e) => set((d) => { d.pricing.plans.forEach((x) => { x.popular = false; }); d.pricing.plans[i].popular = e.target.checked; })} /> Popular plan</label>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+              <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <input type="checkbox" style={{ width: "auto" }} checked={p.popular}
+                  onChange={(e) => set((d) => { d.pricing.plans.forEach((x) => { x.popular = false; }); d.pricing.plans[i].popular = e.target.checked; })} /> Popular plan</label>
+              <button type="button" className="btn" disabled={c.pricing.plans.length <= 1}
+                title={c.pricing.plans.length <= 1 ? "At least 1 plan must remain" : `Delete ${p.name} plan`}
+                style={{ width: "auto", background: c.pricing.plans.length <= 1 ? "#e5e7eb" : "#dc2626", color: c.pricing.plans.length <= 1 ? "#6b7280" : "#fff", cursor: c.pricing.plans.length <= 1 ? "not-allowed" : "pointer" }}
+                onClick={() => {
+                  if (c.pricing.plans.length <= 1) return;
+                  if (!window.confirm(`Delete the "${p.name}" pricing plan? This removes it from the website after you save.`)) return;
+                  set((d) => {
+                    const wasPopular = d.pricing.plans[i]?.popular;
+                    d.pricing.plans.splice(i, 1);
+                    if (wasPopular && d.pricing.plans.length > 0 && !d.pricing.plans.some((x) => x.popular)) d.pricing.plans[0].popular = true;
+                  });
+                }}>🗑 Delete plan</button>
+            </div>
+            {c.pricing.plans.length <= 1 && <small style={{ color: "var(--muted)" }}>At least 1 pricing plan must remain — add another plan before deleting this one.</small>}
           </div>)}
+          <button type="button" className="btn btnOutline" onClick={() => set((d) => {
+            d.pricing.plans.push({ id: `plan-${Date.now()}`, name: "New plan", description: "Describe this plan.", monthlyBdt: 0, usd: 0, popular: false, features: ["1 store"] });
+          })}>+ Add plan</button>
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save pricing"}</button></div>}
 
         {tab === "faq" && <div className="adminCard"><h2>FAQ</h2>
