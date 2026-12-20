@@ -478,3 +478,13 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;bor
 .adminCard label{line-height:1.4}
 .adminSide button{min-height:44px;display:flex;align-items:center}
 .leadRow{align-items:center}
+/* mobile header: icon-only logo */
+.logoIcon{display:none}
+@media(max-width:640px){
+  .header{gap:12px;padding:10px 14px}
+  .header .logoFull{display:none}
+  .header .logoIcon{display:block;height:40px;width:40px;border-radius:11px;object-fit:cover}
+  .headRight{gap:9px}
+  .langToggle button{padding:7px 11px}
+  .headRight .btn{padding:10px 18px}
+}

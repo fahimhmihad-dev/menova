@@ -81,7 +81,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
     <div style={{ ["--accent" as string]: accent }} id="top">
       {c.brand.announcement && <div className="announce">{c.brand.announcement}</div>}
       <header className="header">
-        <a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /></a>
+        <a className="logo" href="#top" aria-label={`${c.brand.name} — Born To Build`}>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg logoFull" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} />{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoIcon" src="/brand/icon.webp" alt="" aria-hidden="true" /></a>
         <nav className={`nav ${menu ? "open" : ""}`}>
           {nav.map(([label, href]) => <a key={href + label} href={href} onClick={() => setMenu(false)}>{label}</a>)}
         </nav>
