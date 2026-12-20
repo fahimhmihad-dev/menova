@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { BrandSpinner } from "./BrandLoader";
+import ThemeToggle from "./ThemeToggle";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { optimizeImageToWebP } from "@/lib/image";
 import { ensureProfileStore } from "./AuthForm";
@@ -174,7 +175,7 @@ export default function Dashboard() {
   if (loading) return <main className="dashLoading"><BrandSpinner size={42} /><p>Loading your client portal…</p></main>;
   if (setupError) return (
     <main className="dashLoading">
-      {/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src="/brand/logo.webp" alt="Menova" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg logoLightOnly" src="/brand/logo.webp" alt="Menova" /><img className="logoImg logoDarkOnly" src="/brand/logo-dark.webp" alt="" aria-hidden="true" />
       <p>{setupError}</p><button className="btn btnAccent" onClick={logout}>Logout</button>
     </main>
   );
@@ -195,7 +196,7 @@ export default function Dashboard() {
           <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
             {t}{t === "Support" && openTickets > 0 ? ` (${openTickets})` : ""}
           </button>))}</nav>
-        <div className="dashSideFoot">
+        <div className="dashSideFoot"><div className="sideThemeRow"><ThemeToggle /></div>
           <span className="planBadge">{project?.package_name ? `${project.package_name} package` : "Custom project"}</span>
           <small>{email}</small>
           <button className="btn btnOutline" onClick={logout}>Logout</button>

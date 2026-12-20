@@ -1,6 +1,6 @@
 # Menova — eCommerce Store Builder (Next.js + Supabase + EPS-ready)
 
-Clean SaaS landing page + admin panel for **Menova**, built for Vercel hosting
+Clean SaaS landing page + admin panel for **Menova**, live at https://menovabuilds.vercel.app/ (primary domain), built for Vercel hosting
 with Supabase as the backend. EPS Payment Gateway integration is stubbed in
 `lib/payments/eps.ts` and activates when Fahim supplies API docs + keys.
 

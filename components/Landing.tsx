@@ -5,6 +5,7 @@ import type { Plan, SiteContent } from "@/lib/types";
 import { Reveal, CountUp } from "@/components/Reveal";
 import { BrandSpinner } from "@/components/BrandLoader";
 import SupportChat from "@/components/SupportChat";
+import ThemeToggle from "@/components/ThemeToggle";
 
 type Lang = "en" | "bn";
 const LOGOS: Record<string, string> = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", pathao: "Pathao", steadfast: "Steadfast", eps: "EPS", stripe: "Stripe", visa: "Visa / Mastercard" };
@@ -98,7 +99,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
     <div style={{ ["--accent" as string]: accent }} id="top">
       {c.brand.announcement && <div className="announce">{c.brand.announcement}</div>}
       <header className="header">
-        <a className="logo" href="#top" aria-label={`${c.brand.name} — Born To Build`}>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg logoFull" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} />{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoIcon" src="/brand/icon.webp" alt="" aria-hidden="true" /></a>
+        <a className="logo" href="#top" aria-label={`${c.brand.name} — Born To Build`}>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg logoFull logoLightOnly" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /><img className="logoImg logoFull logoDarkOnly" src={c.brand.logoUrl || "/brand/logo-dark.webp"} alt="" aria-hidden="true" />{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoIcon" src="/brand/icon.webp" alt="" aria-hidden="true" /></a>
         <nav className={`nav ${menu ? "open" : ""}`}>
           {nav.map(([label, href]) => <a key={href + label} href={href} onClick={() => setMenu(false)}>{label}</a>)}
         </nav>
@@ -107,6 +108,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
             <button className={lang === "bn" ? "on" : ""} onClick={() => setLang("bn")}>BN</button>
           </div>
+          <ThemeToggle />
           <button className="contactLink" onClick={() => setModal("contact")}>☎ {t.contact}</button>
           <a className="btn btnAccent" href="/login">{t.login}</a>
           <button className="burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button>
@@ -284,7 +286,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
 
       <footer className="footer">
         <div className="footGrid">
-          <div><a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /></a>
+          <div><a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg logoLightOnly" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /><img className="logoImg logoDarkOnly" src={c.brand.logoUrl || "/brand/logo-dark.webp"} alt="" aria-hidden="true" /></a>
             <p>Get growth tips for your online store, once a month. No spam.</p>
             <form className="newsForm" onSubmit={(e) => { e.preventDefault(); submitLead("newsletter", e.currentTarget); }}>
               <input name="email" type="email" required placeholder="Your email" aria-label="Email address" /><button className="btn btnBlack" disabled={!!sending}>{sending === "newsletter" ? <><BrandSpinner /> Sending…</> : "Subscribe"}</button></form>

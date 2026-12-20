@@ -6,6 +6,7 @@ import ImageUpload from "@/components/ImageUpload";
 import PasswordInput from "@/components/PasswordInput";
 import BrandLoader, { BrandSpinner } from "@/components/BrandLoader";
 import AdminClients from "@/components/AdminClients";
+import ThemeToggle from "@/components/ThemeToggle";
 
 type Tab = "overview" | "clients" | "hero" | "about" | "pricing" | "faq" | "footer" | "leads" | "settings";
 
@@ -54,7 +55,7 @@ export default function Admin() {
   if (authed === null) return <div className="brandRouteLoading brandRouteLoadingAdmin"><BrandLoader tagline="Born To Build · Admin" /></div>;
 
   if (!authed) return (
-    <div className="loginWrap"><div className="loginCard">
+    <div className="loginWrap"><div className="loginCard"><div className="authThemeRow"><ThemeToggle /></div>
       <a className="logo" href="/">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoStacked" src="/brand/logo-stacked.webp" alt="Menova — Born To Build" /></a>
       <h1>Admin login</h1><p>Manage your Menova website content, packages, FAQ and leads.</p>
       <form className="form" onSubmit={login}>
@@ -77,6 +78,7 @@ export default function Admin() {
       <aside className="adminSide">
         <a className="logo" href="/">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt={`${c.brand.name} — Born To Build`} /></a>
         {tabs.map(([id, label]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>)}
+        <div className="sideThemeRow"><ThemeToggle /></div>
         <button onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); setAuthed(false); }}>Logout</button>
         <a href="/" style={{ color: "#c4cbda", padding: "11px 14px", fontWeight: 600 }}>← View website</a>
       </aside>

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { BrandSpinner } from "./BrandLoader";
 import PasswordInput from "./PasswordInput";
+import ThemeToggle from "./ThemeToggle";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
 
 export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -70,8 +71,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           </ul>
         </div>
       </section>
-      <section className="authCard">
-        <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src="/brand/logo.webp" alt="Menova — Born To Build" /></a>
+      <section className="authCard"><div className="authThemeRow"><ThemeToggle /></div>
+        <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg logoLightOnly" src="/brand/logo.webp" alt="Menova — Born To Build" /><img className="logoImg logoDarkOnly" src="/brand/logo-dark.webp" alt="" aria-hidden="true" /></a>
         <h2>{isSignup ? "Create your account" : "Log in to your client portal"}</h2>
         {plan && isSignup && <p className="planBadge">Interested in package: {plan}</p>}
         <form onSubmit={submit} className="authForm">
