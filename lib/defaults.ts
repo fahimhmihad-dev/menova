@@ -3,7 +3,7 @@ import type { SiteContent } from "./types";
 /** Seeded defaults — used until Supabase is configured, and by Admin > Reset.
  *  Stats/prices are placeholders: replace from the admin panel before launch. */
 export const DEFAULT_CONTENT: SiteContent = {
-  brand: { name: "Menova", accent: "#7c3aed", trialDays: 30, announcement: "" },
+  brand: { name: "Menova", accent: "#ea481d", trialDays: 30, announcement: "", logoUrl: "" },
   hero: {
     badge: "Watch how it works",
     titleLine1: "Create your store.",

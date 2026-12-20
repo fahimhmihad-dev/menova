@@ -66,3 +66,20 @@ components/     Landing.tsx (all landing sections + interactions, EN/BN toggle)
 lib/            defaults, store (Supabase + demo fallback), auth, payments/eps.ts
 supabase/       schema.sql
 ```
+
+## Brand & images (WebP everywhere)
+
+Logo palette sampled from Fahim's logo: orange `#ea481d`, blue `#1c73a4`, deep navy `#0f2f4a`.
+Brand assets are served at `/brand/*` (embedded base64 in `lib/brand-assets.ts`,
+route `app/brand/[name]/route.ts`) as trimmed WebP: `logo.webp` (header/footer),
+`logo-dark.webp` (dark CTA + admin sidebar), `logo-stacked.webp` (admin login / OG image),
+`icon.webp` (favicon). Source PNGs were ~181–223KB at 2000×2000; shipped WebPs are ~12–36KB.
+
+**Future image uploads are automatically web-format:** in the admin panel, any image field
+(Admin → Settings → Brand logo override, via the reusable `components/ImageUpload.tsx`)
+resizes the picked image (max 1600px, logo 1200px) and converts it to WebP (quality 0.82)
+in the browser with `lib/image.ts`, then `POST /api/upload` (admin-session protected,
+WebP-only, ≤5MB) stores it in the public Supabase Storage bucket **`menova-images`** and
+returns the public URL. One-time setup: run the storage section at the end of
+`supabase/schema.sql` (creates the bucket + public-read policy). `next.config.mjs` serves
+AVIF/WebP and allows `*.supabase.co` storage images.

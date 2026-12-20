@@ -45,3 +45,18 @@ create policy "leads public insert"
   with check (true);
 
 -- Lead reads/deletes happen server-side with the service-role key only.
+
+-- Image uploads: public Storage bucket for admin-uploaded WebP images.
+-- The browser converts every upload to WebP first (lib/image.ts); the
+-- server (service-role key, admin session checked) writes here.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('menova-images', 'menova-images', true, 5242880, array['image/webp'])
+on conflict (id) do update
+  set public = true, file_size_limit = 5242880, allowed_mime_types = array['image/webp'];
+
+drop policy if exists "menova-images public read" on storage.objects;
+create policy "menova-images public read"
+  on storage.objects for select
+  to anon, authenticated
+  using (bucket_id = 'menova-images');
+-- No public insert/update/delete policy: uploads happen server-side only.

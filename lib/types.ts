@@ -14,7 +14,7 @@ export interface Faq {
 }
 
 export interface SiteContent {
-  brand: { name: string; accent: string; trialDays: number; announcement: string };
+  brand: { name: string; accent: string; trialDays: number; announcement: string; logoUrl?: string };
   hero: { badge: string; titleLine1: string; titleLine2: string; accentWord: string; subtitle: string; cta: string };
   stats: { value: string; label: string }[];
   steps: { title: string; text: string }[];

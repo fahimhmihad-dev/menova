@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Lead, SiteContent } from "@/lib/types";
+import ImageUpload from "@/components/ImageUpload";
 
 type Tab = "overview" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
 
@@ -46,7 +47,7 @@ export default function Admin() {
 
   if (!authed) return (
     <div className="loginWrap"><div className="loginCard">
-      <a className="logo" href="/"><span className="logoMark">M</span>Menova</a>
+      <a className="logo" href="/">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoStacked" src="/brand/logo-stacked.webp" alt="Menova — Born To Build" /></a>
       <h1>Admin login</h1><p>Manage your Menova website content, pricing, FAQ and leads.</p>
       <form className="form" onSubmit={login}>
         <input name="email" type="email" placeholder="Admin email" required />
@@ -67,7 +68,7 @@ export default function Admin() {
   return (
     <div className="adminWrap" style={{ ["--accent" as string]: c.brand.accent }}>
       <aside className="adminSide">
-        <a className="logo" href="/"><span className="logoMark">M</span>{c.brand.name}</a>
+        <a className="logo" href="/">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt={`${c.brand.name} — Born To Build`} /></a>
         {tabs.map(([id, label]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>)}
         <button onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); setAuthed(false); }}>Logout</button>
         <a href="/" style={{ color: "#c4cbda", padding: "11px 14px", fontWeight: 600 }}>← View website</a>
@@ -159,6 +160,7 @@ export default function Admin() {
           <label>Accent color<input type="color" value={c.brand.accent} onChange={(e) => set((d) => { d.brand.accent = e.target.value; })} /></label>
           <label>Trial days<input type="number" value={c.brand.trialDays} onChange={(e) => set((d) => { d.brand.trialDays = Number(e.target.value); })} /></label>
           <label>Announcement bar (empty = hidden)<input value={c.brand.announcement} onChange={(e) => set((d) => { d.brand.announcement = e.target.value; })} /></label>
+          <ImageUpload label="Brand logo override (empty = built-in Menova logo; any image is auto-converted to WebP)" value={c.brand.logoUrl || ""} maxDimension={1200} onChange={(url) => set((d) => { d.brand.logoUrl = url; })} />
           <button className="btn btnAccent" onClick={() => save()}>Save settings</button>
           <hr style={{ borderColor: "var(--line)" }} />
           <p style={{ color: "var(--gray)" }}>Admin password is set via Vercel env vars (ADMIN_EMAIL, ADMIN_PASSWORD_HASH). EPS payment keys go in EPS_* env vars when Fahim receives them — checkout shows “coming soon” until then.</p>

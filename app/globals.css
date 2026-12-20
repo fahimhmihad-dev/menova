@@ -1,4 +1,4 @@
-:root{--accent:#7c3aed;--ink:#0b1220;--gray:#5b6472;--line:#e7e9ee;--soft:#f6f7f9;--radius:18px}
+:root{--accent:#ea481d;--brand-blue:#1c73a4;--navy:#0f2f4a;--ink:#0f2f4a;--gray:#5b6472;--line:#e7e9ee;--soft:#f6f7f9;--radius:18px}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
 body{font-family:Inter,"Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;line-height:1.55}
@@ -7,6 +7,11 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;backgrou
 .header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:28px;padding:14px clamp(16px,4vw,48px);background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .logo{font-weight:800;font-size:22px;display:flex;align-items:center;gap:9px;letter-spacing:-.02em}
 .logoMark{background:var(--accent);color:#fff;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:18px}
+.logoImg{height:44px;width:auto;display:block}
+.logoImgDark{height:52px;width:auto;display:block;border-radius:10px}
+.logoStacked{width:170px;height:auto;display:block;margin:0 auto}
+.uploadField{display:grid;gap:10px;font-size:13px;font-weight:700;color:var(--gray)}
+.uploadPreview{max-width:280px;max-height:120px;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px}
 .nav{display:flex;gap:26px;margin:0 auto;font-size:15px;font-weight:500}
 .nav a:hover{color:var(--accent)}
 .headRight{display:flex;align-items:center;gap:14px;margin-left:auto}
@@ -16,7 +21,7 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;backgrou
 .contactLink{font-weight:600;font-size:14px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 22px;border-radius:12px;font-weight:600;font-size:15px;transition:.15s}
 .btnAccent{background:var(--accent);color:#fff}.btnAccent:hover{filter:brightness(1.08)}
-.btnBlack{background:var(--ink);color:#fff;border-radius:999px}.btnBlack:hover{background:#1c2740}
+.btnBlack{background:var(--ink);color:#fff;border-radius:999px}.btnBlack:hover{background:#1a4568}
 .btnOutline{border:1px solid var(--line);background:#fff;width:100%}
 .btnLg{padding:15px 32px;font-size:16px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block}
@@ -30,13 +35,13 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;backgrou
 .dashMock aside{width:190px;background:var(--soft);padding:22px;display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--line)}
 .dashMock aside b{margin-bottom:14px;font-size:18px}
 .dashMock aside span{padding:8px 12px;border-radius:9px;color:var(--gray);font-size:14px;font-weight:500}
-.dashMock aside span.on{background:#ede9fe;color:var(--accent)}
+.dashMock aside span.on{background:#e3f0f7;color:var(--brand-blue)}
 .dashMain{flex:1;padding:26px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 .kpis div{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px}
 .kpis small{color:var(--gray);display:block;font-size:12px}.kpis strong{font-size:22px}
 .chart{display:flex;align-items:flex-end;gap:12px;height:170px;margin-top:22px;padding:18px;background:var(--soft);border:1px solid var(--line);border-radius:14px}
-.chart i{flex:1;background:linear-gradient(180deg,var(--accent),#a78bfa);border-radius:8px 8px 0 0;min-height:8%}
+.chart i{flex:1;background:linear-gradient(180deg,var(--accent),#f59e7c);border-radius:8px 8px 0 0;min-height:8%}
 .chart.tall{height:220px}
 .floatChips{position:absolute;right:18px;top:18px;display:flex;gap:8px}
 .chips,.tiles{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
@@ -67,7 +72,7 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;backgrou
 .reassure{color:var(--gray);margin-top:16px;font-size:14px}
 .plans{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;text-align:left;align-items:stretch}
 .plan{position:relative;background:var(--soft);border:1px solid var(--line);border-radius:22px;padding:30px;display:flex;flex-direction:column}
-.plan.popular{background:#fff;border-color:#ddd6fe;box-shadow:0 24px 55px rgba(124,58,237,.16)}
+.plan.popular{background:#fff;border-color:#f6c9b8;box-shadow:0 24px 55px rgba(234,72,29,.16)}
 .popBadge{position:absolute;top:-13px;left:26px;background:var(--accent);color:#fff;border-radius:999px;padding:4px 14px;font-size:12px;font-weight:800}
 .plan h3{font-size:22px}.plan>p{color:var(--gray);font-size:14px;min-height:42px}
 .price{font-family:Georgia,serif;font-size:44px;margin:14px 0 2px}.price small{font-size:15px;font-family:inherit;color:var(--gray)}
@@ -82,11 +87,11 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;backgrou
 .faqItem>button{width:100%;display:flex;justify-content:space-between;gap:16px;text-align:left;padding:19px 22px;font-weight:700}
 .faqItem>button span{color:var(--accent);font-size:20px;line-height:1}
 .faqItem p{padding:0 22px 20px;color:var(--gray)}
-.finalCta{max-width:1180px;margin:20px auto 90px;background:var(--ink);color:#fff;border-radius:28px;padding:58px;display:grid;grid-template-columns:1.2fr 1fr;gap:44px}
+.finalCta{max-width:1180px;margin:20px auto 90px;background:var(--navy);color:#fff;border-radius:28px;padding:58px;display:grid;grid-template-columns:1.2fr 1fr;gap:44px}
 .finalCta h2{font-size:clamp(28px,4vw,42px);letter-spacing:-.02em;margin-bottom:14px}
 .finalCta p{color:#b8c0cf;margin-bottom:28px}
 .nodes{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-content:center}
-.nodes span{border:1px solid #2a3550;background:#121c30;border-radius:15px;padding:18px;font-weight:600;font-size:14px}
+.nodes span{border:1px solid #24506f;background:#143a57;border-radius:15px;padding:18px;font-weight:600;font-size:14px}
 .footer{border-top:1px solid var(--line);padding:64px clamp(16px,4vw,48px) 26px}
 .footGrid{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:1.5fr 1fr 1fr 1.2fr;gap:42px}
 .footer h4{margin-bottom:16px}.footer p{color:var(--gray);margin:12px 0}
@@ -108,7 +113,7 @@ input,textarea,select{font:inherit;padding:12px 15px;border:1px solid var(--line
 .guideList{padding-left:20px;display:grid;gap:12px;color:var(--gray)}
 /* Admin */
 .adminWrap{display:grid;grid-template-columns:230px 1fr;min-height:100vh;background:var(--soft)}
-.adminSide{background:var(--ink);color:#fff;padding:26px 18px;display:flex;flex-direction:column;gap:6px}
+.adminSide{background:var(--navy);color:#fff;padding:26px 18px;display:flex;flex-direction:column;gap:6px}
 .adminSide .logo{color:#fff;margin-bottom:26px}
 .adminSide button{text-align:left;padding:11px 14px;border-radius:10px;color:#c4cbda;font-weight:600}
 .adminSide button.on{background:var(--accent);color:#fff}
@@ -125,3 +130,67 @@ input,textarea,select{font:inherit;padding:12px 15px;border:1px solid var(--line
 .leadRow{display:flex;justify-content:space-between;gap:14px;border:1px solid var(--line);border-radius:13px;padding:15px;background:var(--soft)}
 @media(max-width:1020px){.plans{grid-template-columns:repeat(2,1fr)}.nav{display:none;position:absolute;top:100%;left:0;right:0;background:#fff;flex-direction:column;padding:18px 24px;border-bottom:1px solid var(--line)}.nav.open{display:flex}.burger{display:block}.contactLink{display:none}}
 @media(max-width:760px){.grid3,.bento,.faqWrap,.finalCta,.footGrid{grid-template-columns:1fr}.plans{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.dashMock aside{display:none}.stats{grid-template-columns:1fr;gap:28px}.section{padding-top:64px}.finalCta{margin:20px 16px 64px;padding:36px 26px}.adminWrap{grid-template-columns:1fr}.adminSide{flex-direction:row;flex-wrap:wrap}.row2{grid-template-columns:1fr}.floatChips{display:none}}
+
+/* Menova brand palette pass — orange #ea481d / blue #1c73a4 / navy #0f2f4a */
+::selection{background:#ea481d;color:#fff}
+:focus-visible{outline:3px solid rgba(28,115,164,.45);outline-offset:2px}
+input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:none;box-shadow:0 0 0 3px rgba(28,115,164,.18)}
+.header{border-bottom:2px solid #fde3d9}
+.nav a{color:var(--navy)} .nav a:hover{color:var(--accent)}
+.contactLink{color:var(--brand-blue)} .contactLink:hover{color:var(--accent)}
+.langToggle{border-color:#cfe2ee}.langToggle button{color:var(--navy)}
+.langToggle button.on{background:var(--brand-blue)}
+.btnAccent{box-shadow:0 8px 20px rgba(234,72,29,.28)}
+.btnAccent:hover{background:#d13d15;filter:none}
+.btnBlack{background:var(--navy)} .btnBlack:hover{background:var(--brand-blue)}
+.btnOutline{border-color:#cfe2ee;color:var(--navy)}
+.btnOutline:hover{border-color:var(--accent);color:var(--accent)}
+.hero{background-image:radial-gradient(#f3d9cf 1.2px,transparent 1.2px)}
+.hero h1{color:var(--navy)}
+.pillBadge{color:var(--brand-blue);border-color:#cfe2ee}
+.pillBadge:hover{border-color:var(--accent);color:var(--accent)}
+.dashMock{border-color:#dbe7ef;box-shadow:0 30px 70px rgba(15,47,74,.16)}
+.dashMock aside{background:#eef5f9;border-right-color:#dbe7ef}
+.dashMock aside b{color:var(--navy)}
+.kpis div{background:#f4f9fc;border-color:#dbe7ef}.kpis strong{color:var(--navy)}
+.chart{background:#f4f9fc;border-color:#dbe7ef}
+.chart i:nth-child(even){background:linear-gradient(180deg,var(--brand-blue),#7fb6d4)}
+.chips span,.floatChips span,.tiles span{border-color:#dbe7ef;color:var(--navy)}
+.section h2,.card h3,.tabPanel h3,.plan h3,.benefits h3,.faqLeft h2{color:var(--navy)}
+.card{background:#f7fafc;border-color:#e0ebf2}
+.stepNum{background:linear-gradient(135deg,var(--accent),#f2663a)}
+.stats strong{color:var(--brand-blue)}
+.stats div:nth-child(2) strong{color:var(--accent)}
+.tabs,.duration{background:#eef5f9;border-color:#dbe7ef}
+.tabs button.on,.duration button.on{background:var(--navy)}
+.tabPanel{border-color:#dbe7ef;box-shadow:0 24px 55px rgba(15,47,74,.12)}
+.rows li{background:#f4f9fc;border-color:#dbe7ef}
+.plan{background:#f7fafc;border-color:#e0ebf2}
+.plan.popular{border:2px solid var(--accent)}
+.plan.popular h3{color:var(--accent)}
+.price{color:var(--navy)} .plan.popular .price{color:var(--accent)}
+.plan li::first-letter{color:var(--accent);font-weight:800}
+.faqList{background:#eef5f9;border-color:#dbe7ef}
+.faqItem{border-color:#dbe7ef}.faqItem.open{border-color:#f6c9b8}
+.faqItem>button{color:var(--navy)}
+.eyebrow{color:var(--brand-blue)}
+.finalCta p{color:#c3d6e4}
+.nodes span{color:#eaf3f9}
+.footer{background:#f7fafc}
+.footer h4{color:var(--navy)}
+.footGrid a:hover,.footGrid>div>button:hover{color:var(--accent)}
+.chatBtn{background:var(--accent);box-shadow:0 14px 32px rgba(234,72,29,.35)}
+.chatPop{border-color:#f6c9b8}.chatPop b{color:var(--navy)}
+.overlay{background:rgba(15,47,74,.66)}
+.modal h3{color:var(--navy)}
+.videoBox{background:var(--navy)}
+.adminWrap{background:#eef5f9}
+.adminSide button{color:#bcd4e4}
+.adminSide button:hover{color:#fff;background:#1a4568}
+.adminSide button.on{background:var(--accent);color:#fff}
+.adminMain h1,.adminCard h2{color:var(--navy)}
+.adminCard{border-color:#dbe7ef}
+.loginWrap{background:linear-gradient(160deg,#eef5f9,#fdeee7)}
+.loginCard{border-color:#dbe7ef}.loginCard h1{color:var(--navy)}
+.leadRow{background:#f4f9fc;border-color:#dbe7ef}
+.announce{background:var(--navy)}

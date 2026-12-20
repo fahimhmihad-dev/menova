@@ -49,7 +49,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const [planPick, setPlanPick] = useState<Plan | null>(null);
   const [msg, setMsg] = useState("");
   const t = T[lang];
-  const accent = c.brand.accent || "#7c3aed";
+  const accent = c.brand.accent || "#ea481d";
   const faqs = showAllFaq ? c.faqs : c.faqs.slice(0, 5);
   const plans = useMemo(() => (duration === 1 ? c.pricing.plans : c.pricing.plans.filter((p) => p.monthlyBdt > 0)), [c, duration]);
 
@@ -73,7 +73,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
     <div style={{ ["--accent" as string]: accent }} id="top">
       {c.brand.announcement && <div className="announce">{c.brand.announcement}</div>}
       <header className="header">
-        <a className="logo" href="#top"><span className="logoMark">M</span>{c.brand.name}</a>
+        <a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /></a>
         <nav className={`nav ${menu ? "open" : ""}`}>
           {nav.map(([label, href]) => <a key={href + label} href={href} onClick={() => setMenu(false)}>{label}</a>)}
         </nav>
@@ -129,7 +129,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
           {tab === "Orders" && <ul className="rows">{["#1042 — Dhaka — ৳2,450 — Delivered", "#1041 — Chattogram — ৳1,890 — Shipped", "#1040 — Khulna — ৳3,120 — Processing"].map((r) => <li key={r}>{r}</li>)}</ul>}
           {tab === "Products" && <ul className="rows">{["Premium Panjabi — ৳1,450 — In stock", "Wireless Earbuds — ৳1,999 — In stock", "Cotton T-shirt — ৳650 — Low stock"].map((r) => <li key={r}>{r}</li>)}</ul>}
           {tab === "Analytics" && <div className="chart tall">{[40, 62, 50, 78, 66, 92, 74, 100].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</div>}
-          {tab === "Customize theme" && <div className="themeRow">{["#7c3aed", "#0ea5e9", "#16a34a", "#f97316", "#111827"].map((col) => <span key={col} style={{ background: col }} />)}<p>Pick brand colors, fonts and layout — no code needed.</p></div>}
+          {tab === "Customize theme" && <div className="themeRow">{["#ea481d", "#1c73a4", "#0f2f4a", "#16a34a", "#111827"].map((col) => <span key={col} style={{ background: col }} />)}<p>Pick brand colors, fonts and layout — no code needed.</p></div>}
           {tab === "Dashboard" && <div className="kpis">{[["Sales", "৳48,250"], ["Orders", "132"], ["Conversion", "3.8%"], ["Visitors", "3,204"]].map(([k, v]) => <div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>}
         </div>
         <div className="grid3 benefits">
@@ -176,14 +176,14 @@ export default function Landing({ initial }: { initial: SiteContent }) {
       </section>
 
       <section className="finalCta">
-        <div><h2>{t.finalH}</h2><p>Manage products, orders, payments, delivery and marketing — all from one powerful platform.</p>
+        <div>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt={`${c.brand.name} — Born To Build`} style={{ marginBottom: 22 }} /><h2>{t.finalH}</h2><p>Manage products, orders, payments, delivery and marketing — all from one powerful platform.</p>
           <button className="btn btnAccent btnLg" onClick={() => setModal("signup")}>{t.startSelling}</button></div>
         <div className="nodes">{["Track orders automatically", "Real-time sales reports", "Manage customers & visitors", "Sync courier delivery"].map((n) => <span key={n}>{n}</span>)}</div>
       </section>
 
       <footer className="footer">
         <div className="footGrid">
-          <div><a className="logo" href="#top"><span className="logoMark">M</span>{c.brand.name}</a>
+          <div><a className="logo" href="#top">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src={c.brand.logoUrl || "/brand/logo.webp"} alt={`${c.brand.name} — Born To Build`} /></a>
             <p>Get growth tips for your online store, once a month. No spam.</p>
             <form className="newsForm" onSubmit={(e) => { e.preventDefault(); submitLead("newsletter", e.currentTarget); }}>
               <input name="email" type="email" required placeholder="Your email" /><button className="btn btnBlack">Subscribe</button></form>
