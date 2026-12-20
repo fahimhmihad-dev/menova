@@ -22,7 +22,19 @@ export const metadata: Metadata = {
     url: SITE_URL,
     siteName: "Menova",
     type: "website",
-    images: [{ url: "/brand/logo-stacked.webp", alt: "Menova — Born To Build" }],
+    images: [{
+      url: `${SITE_URL}/brand/og.jpg`,
+      width: 1200,
+      height: 630,
+      alt: "Menova — Born To Build. We build websites for businesses across Bangladesh, with payments and courier built in. No monthly fees.",
+      type: "image/jpeg",
+    }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Menova — Born To Build",
+    description: "We build your store. You grow your business.",
+    images: [`${SITE_URL}/brand/og.jpg`],
   },
 };
 
