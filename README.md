@@ -41,6 +41,8 @@ Demo admin login (local only, when env vars unset): `admin@menova` / `menova123`
 | `ADMIN_SESSION_SECRET` | long random string | signs admin session cookie |
 | `EPS_BASE_URL`, `EPS_API_KEY`, `EPS_SECRET`, `EPS_MERCHANT_ID` | EPS (later) | checkout stays "coming soon" until set |
 | `EPS_SUCCESS_URL`, `EPS_FAIL_URL`, `EPS_CANCEL_URL` | EPS (later) | redirect URLs |
+| `AI_API_KEY` | OpenAI or compatible provider (optional) | Support chatbot AI answers; **server only** |
+| `AI_BASE_URL`, `AI_MODEL` | optional | default `https://api.openai.com/v1`, `gpt-4o-mini` |
 
 ## EPS Payment Gateway (TODO when docs/keys arrive)
 
@@ -83,3 +85,18 @@ WebP-only, ≤5MB) stores it in the public Supabase Storage bucket **`menova-ima
 returns the public URL. One-time setup: run the storage section at the end of
 `supabase/schema.sql` (creates the bucket + public-read policy). `next.config.mjs` serves
 AVIF/WebP and allows `*.supabase.co` storage images.
+
+## Support chatbot
+
+Floating **Support** bubble (bottom-right) opens a branded chat panel with quick-question
+chips (Pricing / Free trial / Payment methods / How to start), typing indicator and a
+callback lead form when it can't answer (saved to Admin → Leads as a contact lead).
+
+- **Built-in brain (default, no key needed):** `lib/support-bot.ts` answers pricing, trial,
+  bKash/Nagad/EPS payment, Pathao/Steadfast delivery, how to start, landing page, custom
+  site/domain, features and contact — from live site content, so admin edits reflect in
+  answers. Understands English, Bangla script and Banglish keywords (dam/koto, kivabe…).
+  Greeting + fallback text are editable in Admin → Settings → Support chatbot.
+- **AI layer (optional):** set `AI_API_KEY` in Vercel (any OpenAI-compatible endpoint via
+  `AI_BASE_URL` / `AI_MODEL`) and `POST /api/chat` answers with a Menova system prompt +
+  recent history, server-side only. Any AI error falls back to the built-in answers.

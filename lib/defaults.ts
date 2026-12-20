@@ -61,4 +61,8 @@ export const DEFAULT_CONTENT: SiteContent = {
     youtube: "",
     linkedin: "",
   },
+  support: {
+    greeting: "Assalamu alaikum! 👋 I'm Menova Support. Ask me about pricing, the free trial, bKash/Nagad payment or delivery — English, Bangla or Banglish, jekono vabe.",
+    fallback: "I couldn't find an exact answer for that. Our team can help — leave your name and phone number below and we'll contact you shortly. You can also ask me about pricing, free trial, bKash/Nagad payment or Pathao/Steadfast delivery.",
+  },
 };

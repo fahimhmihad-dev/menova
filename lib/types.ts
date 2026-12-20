@@ -22,6 +22,8 @@ export interface SiteContent {
   pricing: { heading: string; sub: string; plans: Plan[] };
   faqs: Faq[];
   footer: { address: string; phone: string; email: string; whatsapp: string; facebook: string; youtube: string; linkedin: string };
+  /** Support chatbot (optional for backward compatibility with saved content). */
+  support?: { greeting: string; fallback: string };
 }
 
 export interface Lead {

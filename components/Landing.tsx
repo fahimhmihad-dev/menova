@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { Plan, SiteContent } from "@/lib/types";
 import { Reveal, CountUp } from "@/components/Reveal";
 import { BrandSpinner } from "@/components/BrandLoader";
+import SupportChat from "@/components/SupportChat";
 
 type Lang = "en" | "bn";
 type Modal = null | "video" | "signup" | "login" | "contact" | "guide";
@@ -47,7 +48,6 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const [duration, setDuration] = useState<Duration>(1);
   const [openFaq, setOpenFaq] = useState(0);
   const [showAllFaq, setShowAllFaq] = useState(false);
-  const [chat, setChat] = useState(false);
   const [planPick, setPlanPick] = useState<Plan | null>(null);
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState("");
@@ -210,9 +210,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <a key={l} href={u} target="_blank" rel="noreferrer">{l} </a>)}</span></div>
       </footer>
 
-      <button className="chatBtn" aria-label="Chat" onClick={() => setChat(!chat)}>💬</button>
-      {chat && <div className="chatPop"><b>Assalamu alaikum!</b><p>Questions about {c.brand.name}? Message us — we reply fast.</p>
-        <button className="btn btnAccent" onClick={() => { setChat(false); setModal("contact"); }}>{t.contact}</button></div>}
+      <SupportChat content={c} />
 
       {modal && (
         <div className="overlay" onClick={() => setModal(null)}>

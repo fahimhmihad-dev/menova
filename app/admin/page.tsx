@@ -168,6 +168,10 @@ export default function Admin() {
           <label>Trial days<input type="number" value={c.brand.trialDays} onChange={(e) => set((d) => { d.brand.trialDays = Number(e.target.value); })} /></label>
           <label>Announcement bar (empty = hidden)<input value={c.brand.announcement} onChange={(e) => set((d) => { d.brand.announcement = e.target.value; })} /></label>
           <ImageUpload label="Brand logo override (empty = built-in Menova logo; any image is auto-converted to WebP)" value={c.brand.logoUrl || ""} maxDimension={1200} onChange={(url) => set((d) => { d.brand.logoUrl = url; })} />
+          <h2>Support chatbot</h2>
+          <label>Bot greeting message<textarea rows={3} value={c.support?.greeting || ""} onChange={(e) => set((d) => { d.support = { greeting: e.target.value, fallback: d.support?.fallback || "" }; })} /></label>
+          <label>Fallback reply (when the bot has no answer — a callback form is shown)<textarea rows={3} value={c.support?.fallback || ""} onChange={(e) => set((d) => { d.support = { greeting: d.support?.greeting || "", fallback: e.target.value }; })} /></label>
+          <p style={{ color: "var(--gray)" }}>The bot answers pricing/trial/payment/delivery from this site's content automatically. For full AI answers, set AI_API_KEY (OpenAI-compatible) in Vercel env vars — see README.</p>
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save settings"}</button>
           <hr style={{ borderColor: "var(--line)" }} />
           <p style={{ color: "var(--gray)" }}>Admin password is set via Vercel env vars (ADMIN_EMAIL, ADMIN_PASSWORD_HASH). EPS payment keys go in EPS_* env vars when Fahim receives them — checkout shows “coming soon” until then.</p>
