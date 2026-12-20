@@ -76,7 +76,8 @@ export default function Admin() {
       <main className="adminMain">
         <h1>Admin Panel</h1>
         <p style={{ color: "var(--gray)" }}>Storage: <b>{source === "supabase" ? "Supabase ✓" : "Demo mode (add Supabase env vars in Vercel)"}</b></p>
-        {msg && <p className="formMsg">{msg}</p>}
+        {msg && <p className="formMsg saveMsg" key={msg}>{msg.startsWith("Saved") && <span className="successCheck">✓</span>}{msg}</p>}
+        <div className="adminTabAnim" key={tab}>
 
         {tab === "overview" && <div className="adminCard"><h2>Overview</h2>
           <div className="kpis">
@@ -165,6 +166,7 @@ export default function Admin() {
           <hr style={{ borderColor: "var(--line)" }} />
           <p style={{ color: "var(--gray)" }}>Admin password is set via Vercel env vars (ADMIN_EMAIL, ADMIN_PASSWORD_HASH). EPS payment keys go in EPS_* env vars when Fahim receives them — checkout shows “coming soon” until then.</p>
           <button className="btn btnOutline" onClick={() => { if (confirm("Reset all content to defaults?")) save(true); }}>Reset to defaults</button></div>}
+        </div>
       </main>
     </div>
   );

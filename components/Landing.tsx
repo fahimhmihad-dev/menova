@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Plan, SiteContent } from "@/lib/types";
+import { Reveal, CountUp } from "@/components/Reveal";
 
 type Lang = "en" | "bn";
 type Modal = null | "video" | "signup" | "login" | "contact" | "guide";
@@ -89,42 +90,46 @@ export default function Landing({ initial }: { initial: SiteContent }) {
       </header>
 
       <section className="hero">
-        <button className="pillBadge" onClick={() => setModal("video")}>▶ {c.hero.badge}</button>
-        <h1>{c.hero.titleLine1}<br />{c.hero.titleLine2} <span className="accentText">{c.hero.accentWord}</span></h1>
-        <p>{c.hero.subtitle}</p>
-        <button className="btn btnBlack btnLg" onClick={() => { setPlanPick(null); setModal("signup"); }}>{c.hero.cta} <span className="dot" /></button>
-        <div className="dashMock">
+        <div className="orb orbOrange" aria-hidden /><div className="orb orbBlue" aria-hidden />
+        <button className="pillBadge heroAnim" onClick={() => setModal("video")}>▶ {c.hero.badge}</button>
+        <h1 className="heroAnim" style={{ animationDelay: ".12s" }}>{c.hero.titleLine1}<br />{c.hero.titleLine2} <span className="accentText">{c.hero.accentWord}</span></h1>
+        <p className="heroAnim" style={{ animationDelay: ".24s" }}>{c.hero.subtitle}</p>
+        <button className="btn btnBlack btnLg heroAnim" style={{ animationDelay: ".36s" }} onClick={() => { setPlanPick(null); setModal("signup"); }}>{c.hero.cta} <span className="dot" /></button>
+        <div className="dashFloat heroAnim" style={{ animationDelay: ".5s" }}><div className="dashMock">
           <aside><b>{c.brand.name}</b>{["Dashboard", "Orders", "Products", "Customers", "Analytics", "Settings"].map((x) => <span key={x} className={x === "Dashboard" ? "on" : ""}>{x}</span>)}</aside>
           <div className="dashMain">
             <div className="kpis">{[["Today's sales", "৳48,250"], ["Orders", "132"], ["Products", "486"], ["Visitors", "3,204"]].map(([k, v]) => <div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
             <div className="chart">{[35, 55, 42, 70, 58, 86, 64, 95].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</div>
           </div>
           <div className="floatChips">{["bKash", "Nagad", "Pathao", "Steadfast"].map((x) => <span key={x}>{x}</span>)}</div>
-        </div>
+        </div></div>
       </section>
 
       <section className="section" id="steps">
-        <h2>{t.stepsH}</h2><p className="sub">{t.stepsS}</p>
-        <div className="grid3">{c.steps.map((s, i) => <article className="card" key={i}><span className="stepNum">{i + 1}</span><h3>{s.title}</h3><p>{s.text}</p></article>)}</div>
+        <Reveal><h2>{t.stepsH}</h2></Reveal><p className="sub">{t.stepsS}</p>
+        <div className="grid3">{c.steps.map((s, i) => <Reveal key={i} delay={i * 120}><article className="card" style={{ height: "100%" }}><span className="stepNum">{i + 1}</span><h3>{s.title}</h3><p>{s.text}</p></article></Reveal>)}</div>
         <button className="textLink" onClick={() => setModal("guide")}>{t.guide} →</button>
-        <div className="stats">{c.stats.map((s, i) => <div key={i}><strong>{s.value}</strong><span>{s.label}</span></div>)}</div>
+        <div className="stats">{c.stats.map((s, i) => <Reveal key={i} delay={i * 130}><strong><CountUp value={s.value} /></strong><span>{s.label}</span></Reveal>)}</div>
       </section>
 
       <section className="section" id="features">
-        <h2>{t.builtH}</h2><p className="sub">{c.features.rightText}</p>
+        <Reveal><h2>{t.builtH}</h2></Reveal><p className="sub">{c.features.rightText}</p>
         <div className="bento">
-          <article className="card big"><h3>{c.features.leftTitle}</h3><p>{c.features.leftText}</p>
-            <div className="chips">{c.features.integrations.slice(0, 4).map((x) => <span key={x}>{x}</span>)}</div></article>
-          <article className="card big"><h3>{c.features.rightTitle}</h3><p>{c.features.rightText}</p>
-            <div className="tiles">{c.features.integrations.map((x) => <span key={x}>{x}</span>)}</div></article>
+          <Reveal><article className="card big" style={{ height: "100%" }}><h3>{c.features.leftTitle}</h3><p>{c.features.leftText}</p>
+            <div className="chips">{c.features.integrations.slice(0, 4).map((x) => <span key={x}>{x}</span>)}</div></article></Reveal>
+          <Reveal delay={140}><article className="card big" style={{ height: "100%" }}><h3>{c.features.rightTitle}</h3><p>{c.features.rightText}</p>
+            <div className="tiles">{c.features.integrations.map((x) => <span key={x}>{x}</span>)}</div></article></Reveal>
         </div>
+        <div className="marquee" aria-hidden><div className="marqueeTrack">
+          {[...c.features.integrations, ...c.features.integrations].map((x, i) => <span key={i}>{x}</span>)}
+        </div></div>
       </section>
 
       <section className="section" id="dashboard">
-        <h2>{t.dashH}</h2><p className="sub">{t.dashS}</p>
+        <Reveal><h2>{t.dashH}</h2></Reveal><p className="sub">{t.dashS}</p>
         <div className="tabs">{["Dashboard", "Orders", "Products", "Analytics", "Customize theme"].map((x) =>
           <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{x}</button>)}</div>
-        <div className="tabPanel">
+        <div className="tabPanel" key={tab}>
           <h3>{tab}</h3>
           {tab === "Orders" && <ul className="rows">{["#1042 — Dhaka — ৳2,450 — Delivered", "#1041 — Chattogram — ৳1,890 — Shipped", "#1040 — Khulna — ৳3,120 — Processing"].map((r) => <li key={r}>{r}</li>)}</ul>}
           {tab === "Products" && <ul className="rows">{["Premium Panjabi — ৳1,450 — In stock", "Wireless Earbuds — ৳1,999 — In stock", "Cotton T-shirt — ৳650 — Low stock"].map((r) => <li key={r}>{r}</li>)}</ul>}
@@ -136,19 +141,19 @@ export default function Landing({ initial }: { initial: SiteContent }) {
           {[["Everything at a glance", "Real-time sales, products and store performance in one place."],
             ["Simpler operations", "Orders, inventory and delivery updates without manual chasing."],
             ["Tools to grow faster", "Marketing, analytics and automation built for modern merchants."]].map(([h, p]) =>
-            <article key={h}><h3>{h}</h3><p>{p}</p></article>)}
+            <Reveal key={h}><article><h3>{h}</h3><p>{p}</p></article></Reveal>)}
         </div>
         <button className="btn btnBlack btnLg" onClick={() => setModal("signup")}>{t.startFree}</button>
         <p className="reassure">✓ {t.noCard} &nbsp; ✓ {c.brand.trialDays}-day {t.trial} &nbsp; ✓ {t.cancel}</p>
       </section>
 
       <section className="section" id="pricing">
-        <h2>{c.pricing.heading}</h2><p className="sub">{c.pricing.sub}</p>
+        <Reveal><h2>{c.pricing.heading}</h2></Reveal><p className="sub">{c.pricing.sub}</p>
         <div className="duration">{([1, 3, 6, 12] as Duration[]).map((d) =>
           <button key={d} className={duration === d ? "on" : ""} onClick={() => setDuration(d)}>{t.durations[d]}</button>)}</div>
         <div className="plans">
-          {plans.map((plan) => { const p = priceFor(plan, duration); return (
-            <article className={`plan ${plan.popular ? "popular" : ""}`} key={plan.id}>
+          {plans.map((plan, pi) => { const p = priceFor(plan, duration); return (
+            <Reveal key={plan.id} delay={pi * 110}><article className={`plan ${plan.popular ? "popular" : ""}`} style={{ height: "100%" }}>
               {plan.popular && <span className="popBadge">{t.popular}</span>}
               <h3>{plan.name}</h3><p>{plan.description}</p>
               {plan.monthlyBdt === 0 ? <><div className="price">Free</div><small>{c.brand.trialDays} days trial</small></>
@@ -158,7 +163,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
               <ul>{plan.features.map((f) => <li key={f}>✓ {f}</li>)}</ul>
               <button className={`btn ${plan.popular ? "btnAccent" : "btnOutline"}`} onClick={() => checkout(plan)}>
                 {plan.monthlyBdt === 0 ? t.startFree : t.getStarted}</button>
-            </article>); })}
+            </article></Reveal>); })}
         </div>
       </section>
 
@@ -168,8 +173,8 @@ export default function Landing({ initial }: { initial: SiteContent }) {
         <div className="faqList">
           {faqs.map((f, i) => (
             <div className={`faqItem ${openFaq === i ? "open" : ""}`} key={i}>
-              <button onClick={() => setOpenFaq(openFaq === i ? -1 : i)}>{f.q}<span>{openFaq === i ? "×" : "+"}</span></button>
-              {openFaq === i && <p>{f.a}</p>}
+              <button onClick={() => setOpenFaq(openFaq === i ? -1 : i)} aria-expanded={openFaq === i}>{f.q}<span>+</span></button>
+              <div className="faqBody"><div><p>{f.a}</p></div></div>
             </div>))}
           {c.faqs.length > 5 && !showAllFaq && <button className="textLink" onClick={() => setShowAllFaq(true)}>{t.moreQ}</button>}
         </div>
@@ -178,7 +183,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
       <section className="finalCta">
         <div>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt={`${c.brand.name} — Born To Build`} style={{ marginBottom: 22 }} /><h2>{t.finalH}</h2><p>Manage products, orders, payments, delivery and marketing — all from one powerful platform.</p>
           <button className="btn btnAccent btnLg" onClick={() => setModal("signup")}>{t.startSelling}</button></div>
-        <div className="nodes">{["Track orders automatically", "Real-time sales reports", "Manage customers & visitors", "Sync courier delivery"].map((n) => <span key={n}>{n}</span>)}</div>
+        <div className="nodes">{["Track orders automatically", "Real-time sales reports", "Manage customers & visitors", "Sync courier delivery"].map((n) => <span key={n}><i className="nodeDot" />{n}</span>)}<div className="flowLine" aria-hidden /></div>
       </section>
 
       <footer className="footer">
@@ -187,7 +192,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <p>Get growth tips for your online store, once a month. No spam.</p>
             <form className="newsForm" onSubmit={(e) => { e.preventDefault(); submitLead("newsletter", e.currentTarget); }}>
               <input name="email" type="email" required placeholder="Your email" /><button className="btn btnBlack">Subscribe</button></form>
-            {msg && <p className="formMsg">{msg}</p>}</div>
+            {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}</div>
           <div><h4>Company</h4>{nav.map(([l, h]) => <a key={l} href={h}>{l}</a>)}<a href="#pricing">{t.pricing}</a></div>
           <div><h4>Resources</h4><button onClick={() => setModal("guide")}>Store Setup Guide</button><a href="#faq">Help Center / FAQ</a><a href="#features">Features</a><a href="#dashboard">Dashboard</a></div>
           <div><h4>Company Details</h4><p>{c.footer.address}</p><p>{c.footer.phone}</p><p>{c.footer.email}</p>
@@ -217,7 +222,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
                 <input name="phone" placeholder="Phone / WhatsApp" />
                 {modal === "contact" && <textarea name="message" placeholder="Your message" rows={4} />}
                 <button className="btn btnAccent btnLg">{modal === "signup" ? t.startFree : "Send message"}</button>
-                {msg && <p className="formMsg">{msg}</p>}
+                {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}
               </form></>)}
           </div>
         </div>
