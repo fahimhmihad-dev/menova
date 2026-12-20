@@ -1,12 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SiteContent } from "@/lib/types";
 
 interface Msg { role: "user" | "assistant"; content: string; offerLead?: boolean }
 
 const CHIPS = ["Pricing", "Free trial", "Payment methods", "How to start"];
 const STORE_KEY = "menova-support-chat";
+
+
+/** Safe mini-markdown: **bold**, *italic*, - lists, line breaks. No raw HTML. */
+function renderInline(text: string, keyPrefix: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) return <b key={`${keyPrefix}-${i}`}>{part.slice(2, -2)}</b>;
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <i key={`${keyPrefix}-${i}`}>{part.slice(1, -1)}</i>;
+    return part;
+  });
+}
+function ChatText({ text }: { text: string }) {
+  const lines = text.split("\n");
+  const blocks: ReactNode[] = [];
+  let list: string[] = [];
+  const flush = (k: string) => { if (list.length) { blocks.push(<ul key={k}>{list.map((li, i) => <li key={i}>{renderInline(li, `${k}-${i}`)}</li>)}</ul>); list = []; } };
+  lines.forEach((line, i) => {
+    const m = line.match(/^\s*[-•*]\s+(.*)/);
+    if (m) { list.push(m[1]); return; }
+    flush(`ul-${i}`);
+    if (line.trim()) blocks.push(<p key={`p-${i}`}>{renderInline(line, `p-${i}`)}</p>);
+  });
+  flush("ul-end");
+  return <>{blocks}</>;
+}
 
 export default function SupportChat({ content }: { content: SiteContent }) {
   const greeting =
@@ -120,7 +145,7 @@ export default function SupportChat({ content }: { content: SiteContent }) {
 
           <div className="supportMsgs" ref={scrollRef}>
             {msgs.map((m, i) => (
-              <div key={i} className={`supportMsg ${m.role}`}>{m.content}</div>
+              <div key={i} className={`supportMsg ${m.role}`}><ChatText text={m.content} /></div>
             ))}
             {typing && (
               <div className="supportMsg assistant supportTyping" aria-label="Support is typing">

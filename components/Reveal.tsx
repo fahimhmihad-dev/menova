@@ -17,7 +17,11 @@ export function Reveal({ children, className = "", delay = 0, as: _as }: {
       if (e.isIntersecting) { setInView(true); io.disconnect(); }
     }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
     io.observe(el);
-    return () => io.disconnect();
+    const fallback = window.setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      if (r.top < window.innerHeight && r.bottom > 0) setInView(true);
+    }, 1500);
+    return () => { io.disconnect(); window.clearTimeout(fallback); };
   }, []);
   return (
     <div ref={ref} className={`reveal ${inView ? "in" : ""} ${className}`}

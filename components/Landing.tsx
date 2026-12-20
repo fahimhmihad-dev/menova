@@ -200,7 +200,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <form className="newsForm" onSubmit={(e) => { e.preventDefault(); submitLead("newsletter", e.currentTarget); }}>
               <input name="email" type="email" required placeholder="Your email" aria-label="Email address" /><button className="btn btnBlack" disabled={!!sending}>{sending === "newsletter" ? <><BrandSpinner /> Sending…</> : "Subscribe"}</button></form>
             {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}</div>
-          <div><h4>Company</h4>{nav.map(([l, h]) => <a key={l} href={h}>{l}</a>)}<a href="#pricing">{t.pricing}</a></div>
+          <div><h4>Company</h4>{nav.map(([l, h]) => <a key={l} href={h}>{l}</a>)}</div>
           <div><h4>Resources</h4><button onClick={() => setModal("guide")}>Store Setup Guide</button><a href="#faq">Help Center / FAQ</a><a href="#features">Features</a><a href="#dashboard">Dashboard</a></div>
           <div><h4>Company Details</h4><p>{c.footer.address}</p><p>{c.footer.phone}</p><p>{c.footer.email}</p>
             <div className="chips">{["bKash", "Nagad", "Visa", "EPS"].map((x) => <span key={x}>{x}</span>)}</div></div>
