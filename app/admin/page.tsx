@@ -54,7 +54,7 @@ export default function Admin() {
   if (!authed) return (
     <div className="loginWrap"><div className="loginCard">
       <a className="logo" href="/">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoStacked" src="/brand/logo-stacked.webp" alt="Menova — Born To Build" /></a>
-      <h1>Admin login</h1><p>Manage your Menova website content, pricing, FAQ and leads.</p>
+      <h1>Admin login</h1><p>Manage your Menova website content, packages, FAQ and leads.</p>
       <form className="form" onSubmit={login}>
         <input name="email" type="email" placeholder="Admin email" required />
         <input name="password" type="password" placeholder="Password" required />
@@ -68,7 +68,7 @@ export default function Admin() {
   const c = content;
   const set = (fn: (draft: SiteContent) => void) => { const d = structuredClone(c); fn(d); setContent(d); };
 
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["hero", "Hero & Stats"], ["pricing", "Pricing Plans"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["hero", "Hero & Stats"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
 
   return (
     <div className="adminWrap" style={{ ["--accent" as string]: c.brand.accent }}>
@@ -87,9 +87,9 @@ export default function Admin() {
         {tab === "overview" && <div className="adminCard"><h2>Overview</h2>
           <div className="kpis">
             <div><small>Leads</small><strong>{leads.length}</strong></div>
-            <div><small>Plans</small><strong>{c.pricing.plans.length}</strong></div>
+            <div><small>Packages</small><strong>{c.pricing.plans.length}</strong></div>
             <div><small>FAQs</small><strong>{c.faqs.length}</strong></div>
-            <div><small>Trial</small><strong>{c.brand.trialDays} days</strong></div>
+            <div><small>Model</small><strong>Contact for price</strong></div>
           </div>
           <p style={{ color: "var(--gray)" }}>Edit content in the tabs, then press Save — changes appear on the landing page immediately.</p>
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save all changes"}</button></div>}
@@ -113,40 +113,39 @@ export default function Admin() {
             <label>Text<textarea rows={2} value={s.text} onChange={(e) => set((d) => { d.steps[i].text = e.target.value; })} /></label></div>)}
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save"}</button></div>}
 
-        {tab === "pricing" && <div className="adminCard"><h2>Pricing plans</h2>
+        {tab === "pricing" && <div className="adminCard"><h2>Packages</h2>
+          <p style={{ color: "var(--gray)" }}>No monthly subscription and no prices shown on the website — price is confirmed after contact, based on the client’s website project.</p>
           <label>Heading<input value={c.pricing.heading} onChange={(e) => set((d) => { d.pricing.heading = e.target.value; })} /></label>
           {c.pricing.plans.map((p, i) => <div key={p.id} style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 18, display: "grid", gap: 12 }}>
             <div className="row2">
               <label>Name<input value={p.name} onChange={(e) => set((d) => { d.pricing.plans[i].name = e.target.value; })} /></label>
               <label>Description<input value={p.description} onChange={(e) => set((d) => { d.pricing.plans[i].description = e.target.value; })} /></label>
-              <label>Monthly BDT (0 = free)<input type="number" value={p.monthlyBdt} onChange={(e) => set((d) => { d.pricing.plans[i].monthlyBdt = Number(e.target.value); })} /></label>
-              <label>USD<input type="number" value={p.usd} onChange={(e) => set((d) => { d.pricing.plans[i].usd = Number(e.target.value); })} /></label>
             </div>
             <label>Features (one per line)<textarea rows={5} value={p.features.join("\n")}
               onChange={(e) => set((d) => { d.pricing.plans[i].features = e.target.value.split("\n").filter(Boolean); })} /></label>
             <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
               <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input type="checkbox" style={{ width: "auto" }} checked={p.popular}
-                  onChange={(e) => set((d) => { d.pricing.plans.forEach((x) => { x.popular = false; }); d.pricing.plans[i].popular = e.target.checked; })} /> Popular plan</label>
+                  onChange={(e) => set((d) => { d.pricing.plans.forEach((x) => { x.popular = false; }); d.pricing.plans[i].popular = e.target.checked; })} /> Popular package</label>
               <button type="button" className="btn" disabled={c.pricing.plans.length <= 1}
-                title={c.pricing.plans.length <= 1 ? "At least 1 plan must remain" : `Delete ${p.name} plan`}
+                title={c.pricing.plans.length <= 1 ? "At least 1 package must remain" : `Delete ${p.name} package`}
                 style={{ width: "auto", background: c.pricing.plans.length <= 1 ? "#e5e7eb" : "#dc2626", color: c.pricing.plans.length <= 1 ? "#6b7280" : "#fff", cursor: c.pricing.plans.length <= 1 ? "not-allowed" : "pointer" }}
                 onClick={() => {
                   if (c.pricing.plans.length <= 1) return;
-                  if (!window.confirm(`Delete the "${p.name}" pricing plan? This removes it from the website after you save.`)) return;
+                  if (!window.confirm(`Delete the "${p.name}" package? This removes it from the website after you save.`)) return;
                   set((d) => {
                     const wasPopular = d.pricing.plans[i]?.popular;
                     d.pricing.plans.splice(i, 1);
                     if (wasPopular && d.pricing.plans.length > 0 && !d.pricing.plans.some((x) => x.popular)) d.pricing.plans[0].popular = true;
                   });
-                }}>🗑 Delete plan</button>
+                }}>🗑 Delete package</button>
             </div>
-            {c.pricing.plans.length <= 1 && <small style={{ color: "var(--muted)" }}>At least 1 pricing plan must remain — add another plan before deleting this one.</small>}
+            {c.pricing.plans.length <= 1 && <small style={{ color: "var(--muted)" }}>At least 1 package must remain — add another package before deleting this one.</small>}
           </div>)}
           <button type="button" className="btn btnOutline" onClick={() => set((d) => {
-            d.pricing.plans.push({ id: `plan-${Date.now()}`, name: "New plan", description: "Describe this plan.", monthlyBdt: 0, usd: 0, popular: false, features: ["1 store"] });
-          })}>+ Add plan</button>
-          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save pricing"}</button></div>}
+            d.pricing.plans.push({ id: `plan-${Date.now()}`, name: "New package", description: "Describe this package.", monthlyBdt: 0, usd: 0, popular: false, features: ["1 store"] });
+          })}>+ Add package</button>
+          <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save packages"}</button></div>}
 
         {tab === "faq" && <div className="adminCard"><h2>FAQ</h2>
           {c.faqs.map((f, i) => <div key={i} style={{ display: "grid", gap: 10 }}>
@@ -182,13 +181,12 @@ export default function Admin() {
         {tab === "settings" && <div className="adminCard"><h2>Site settings</h2>
           <label>Brand name<input value={c.brand.name} onChange={(e) => set((d) => { d.brand.name = e.target.value; })} /></label>
           <label>Accent color<input type="color" value={c.brand.accent} onChange={(e) => set((d) => { d.brand.accent = e.target.value; })} /></label>
-          <label>Trial days<input type="number" value={c.brand.trialDays} onChange={(e) => set((d) => { d.brand.trialDays = Number(e.target.value); })} /></label>
           <label>Announcement bar (empty = hidden)<input value={c.brand.announcement} onChange={(e) => set((d) => { d.brand.announcement = e.target.value; })} /></label>
           <ImageUpload label="Brand logo override (empty = built-in Menova logo; any image is auto-converted to WebP)" value={c.brand.logoUrl || ""} maxDimension={1200} onChange={(url) => set((d) => { d.brand.logoUrl = url; })} />
           <h2>Support chatbot</h2>
           <label>Bot greeting message<textarea rows={3} value={c.support?.greeting || ""} onChange={(e) => set((d) => { d.support = { greeting: e.target.value, fallback: d.support?.fallback || "" }; })} /></label>
           <label>Fallback reply (when the bot has no answer — a callback form is shown)<textarea rows={3} value={c.support?.fallback || ""} onChange={(e) => set((d) => { d.support = { greeting: d.support?.greeting || "", fallback: e.target.value }; })} /></label>
-          <p style={{ color: "var(--gray)" }}>The bot answers pricing/trial/payment/delivery from this site's content automatically. For full AI answers, set AI_API_KEY (OpenAI-compatible) in Vercel env vars — see README.</p>
+          <p style={{ color: "var(--gray)" }}>The bot answers packages & price / consultation / payment / delivery (never quotes amounts) from this site's content automatically. For full AI answers, set AI_API_KEY (OpenAI-compatible) in Vercel env vars — see README.</p>
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save settings"}</button>
           <hr style={{ borderColor: "var(--line)" }} />
           <p style={{ color: "var(--gray)" }}>Admin password is set via Vercel env vars (ADMIN_EMAIL, ADMIN_PASSWORD_HASH). EPS payment keys go in EPS_* env vars when Fahim receives them — checkout shows “coming soon” until then.</p>

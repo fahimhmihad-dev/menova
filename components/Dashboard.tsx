@@ -125,7 +125,7 @@ export default function Dashboard() {
         <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt="Menova — Born To Build" /></a>
         <nav>{TABS.map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
         <div className="dashSideFoot">
-          <span className="planBadge">{store?.plan === "trial" || !store?.plan ? "Free trial" : store.plan}</span>
+          <span className="planBadge">{!store?.plan || store.plan === "trial" ? "Custom project" : `${store.plan} package`}</span>
           <small>{email}</small>
           <button className="btn btnOutline" onClick={logout}>Logout</button>
         </div>
@@ -133,7 +133,7 @@ export default function Dashboard() {
       <section className="dashBody">
         <header className="dashTop">
           <div><h1>{store?.name || "My Store"}</h1><p>{tab}</p></div>
-          <span className="planBadge">{store?.plan === "trial" || !store?.plan ? "30-day free trial" : `${store.plan} plan`}</span>
+          <span className="planBadge">{!store?.plan || store.plan === "trial" ? "Custom project" : `${store.plan} package`}</span>
         </header>
         {msg && <p className="authNotice" role="status">{msg}</p>}
 

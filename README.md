@@ -55,8 +55,8 @@ code is confirmed fact yet.
 
 ## Admin panel
 
-`/admin` — login, then edit hero/stats/steps, pricing plans, FAQ (add/edit/delete/reorder),
-footer/company, integrations, brand name/accent color/trial days/announcement, view/delete
+`/admin` — login, then edit hero/stats/steps, packages (no prices shown — contact-for-price, project-based quote; no monthly subscription), FAQ (add/edit/delete/reorder),
+footer/company, integrations, brand name/accent color/announcement, view/delete
 leads (newsletter/signup/contact), reset to defaults. Saves reflect on the landing page
 immediately. Stats and prices ship as placeholders — replace with real numbers before launch.
 
@@ -89,10 +89,10 @@ AVIF/WebP and allows `*.supabase.co` storage images.
 ## Support chatbot
 
 Floating **Support** bubble (bottom-right) opens a branded chat panel with quick-question
-chips (Pricing / Free trial / Payment methods / How to start), typing indicator and a
+chips (Packages & price / Free consultation / Payment methods / How to start), typing indicator and a
 callback lead form when it can't answer (saved to Admin → Leads as a contact lead).
 
-- **Built-in brain (default, no key needed):** `lib/support-bot.ts` answers pricing, trial,
+- **Built-in brain (default, no key needed):** `lib/support-bot.ts` answers packages & price (never quotes amounts), consultation,
   bKash/Nagad/EPS payment, Pathao/Steadfast delivery, how to start, landing page, custom
   site/domain, features and contact — from live site content, so admin edits reflect in
   answers. Understands English, Bangla script and Banglish keywords (dam/koto, kivabe…).

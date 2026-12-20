@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { Plan, SiteContent } from "@/lib/types";
 import { Reveal, CountUp } from "@/components/Reveal";
 import { BrandSpinner } from "@/components/BrandLoader";
@@ -8,36 +8,26 @@ import SupportChat from "@/components/SupportChat";
 
 type Lang = "en" | "bn";
 type Modal = null | "video" | "signup" | "login" | "contact" | "guide";
-type Duration = 1 | 3 | 6 | 12;
 
 const T = {
-  en: { home: "Home", pricing: "Pricing", websites: "Websites", landing: "Landing Page", custom: "Custom Site", about: "About Us", contact: "Contact us", login: "Login",
+  en: { home: "Home", pricing: "Packages", websites: "Websites", landing: "Landing Page", custom: "Custom Site", about: "About Us", contact: "Contact us", login: "Login",
     stepsH: "Simple steps to launch your online store", stepsS: "No coding or technical skills needed. Build, customize and grow in a few steps.",
     guide: "See the full setup guide", builtH: "Built for every eCommerce business", dashH: "One dashboard. Your entire business.",
     dashS: "Track orders, automate workflows, manage products and monitor analytics from one intelligent dashboard.",
     faqEyebrow: "FAQ", faqH: "Your questions, answered", faqS: "Everything you need to know about launching and growing your store.",
-    support: "Contact Support", moreQ: "See more questions", startFree: "Start for free", getStarted: "Get Started",
-    noCard: "No credit card required", trial: "free trial", cancel: "Cancel anytime", popular: "Popular", month: "/Month",
-    durations: { 1: "Monthly", 3: "3 Month", 6: "6 Month", 12: "Yearly" } as Record<Duration, string>,
+    support: "Contact Support", moreQ: "See more questions", startFree: "Get a free quote", getStarted: "Get a quote", contactPrice: "Contact for price", quoteNote: "Price depends on your website project — we confirm it after discussing your requirements.",
+    noCard: "Free consultation", trial: "project-based price", cancel: "No monthly subscription", popular: "Popular",
     finalH: "Everything you need to run and grow your online business", startSelling: "Start Selling" },
-  bn: { home: "হোম", pricing: "প্রাইসিং", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
+  bn: { home: "হোম", pricing: "প্যাকেজ", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
     stepsH: "অনলাইন স্টোর চালুর সহজ ধাপ", stepsS: "কোডিং জানা লাগবে না। কয়েক ধাপেই স্টোর তৈরি, কাস্টমাইজ ও বড় করুন।",
     guide: "সম্পূর্ণ সেটআপ গাইড দেখুন", builtH: "প্রতিটি ই-কমার্স ব্যবসার জন্য তৈরি", dashH: "এক ড্যাশবোর্ডেই পুরো ব্যবসা।",
     dashS: "অর্ডার, প্রোডাক্ট, অ্যানালিটিক্স — সব এক স্মার্ট ড্যাশবোর্ড থেকে পরিচালনা করুন।",
     faqEyebrow: "জিজ্ঞাসা", faqH: "আপনার প্রশ্নের উত্তর", faqS: "স্টোর চালু ও বড় করা নিয়ে যা জানা দরকার।",
-    support: "সাপোর্টে যোগাযোগ", moreQ: "আরো প্রশ্ন দেখুন", startFree: "ফ্রি শুরু করুন", getStarted: "শুরু করুন",
-    noCard: "ক্রেডিট কার্ড লাগবে না", trial: "ফ্রি ট্রায়াল", cancel: "যেকোনো সময় বাতিল", popular: "জনপ্রিয়", month: "/মাস",
-    durations: { 1: "মাসিক", 3: "৩ মাস", 6: "৬ মাস", 12: "বাৎসরিক" } as Record<Duration, string>,
+    support: "সাপোর্টে যোগাযোগ", moreQ: "আরো প্রশ্ন দেখুন", startFree: "ফ্রি কোট নিন", getStarted: "কোট নিন", contactPrice: "দামের জন্য যোগাযোগ করুন", quoteNote: "দাম আপনার ওয়েবসাইট প্রজেক্টের উপর নির্ভর করে — প্রয়োজন আলোচনার পর আমরা দাম জানিয়ে দেব।",
+    noCard: "ফ্রি পরামর্শ", trial: "প্রজেক্টভিত্তিক দাম", cancel: "মাসিক সাবস্ক্রিপশন নেই", popular: "জনপ্রিয়",
     finalH: "অনলাইন ব্যবসা চালানো ও বড় করার সবকিছু এক জায়গায়", startSelling: "বিক্রি শুরু করুন" },
 } as const;
 
-const bnNum = (n: number) => n.toLocaleString("en-IN");
-const DISCOUNT: Record<Duration, number> = { 1: 0, 3: 0.07, 6: 0.1, 12: 0.17 };
-
-function priceFor(plan: Plan, d: Duration) {
-  const total = Math.round(plan.monthlyBdt * d * (1 - DISCOUNT[d]));
-  return { total, perMonth: d ? Math.round(total / d) : 0, save: plan.monthlyBdt * d - total };
-}
 
 export default function Landing({ initial }: { initial: SiteContent }) {
   const c = initial;
@@ -45,7 +35,6 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const [modal, setModal] = useState<Modal>(null);
   const [menu, setMenu] = useState(false);
   const [tab, setTab] = useState("Dashboard");
-  const [duration, setDuration] = useState<Duration>(1);
   const [openFaq, setOpenFaq] = useState(0);
   const [showAllFaq, setShowAllFaq] = useState(false);
   const [planPick, setPlanPick] = useState<Plan | null>(null);
@@ -54,7 +43,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const t = T[lang];
   const accent = c.brand.accent || "#ea481d";
   const faqs = showAllFaq ? c.faqs : c.faqs.slice(0, 5);
-  const plans = useMemo(() => (duration === 1 ? c.pricing.plans : c.pricing.plans.filter((p) => p.monthlyBdt > 0)), [c, duration]);
+  const plans = c.pricing.plans;
 
   async function submitLead(kind: string, form: HTMLFormElement) {
     if (sending) return;
@@ -69,12 +58,12 @@ export default function Landing({ initial }: { initial: SiteContent }) {
     finally { setSending(""); }
   }
 
-  function checkout(plan: Plan) {
-    window.location.href = `/signup?plan=${encodeURIComponent(plan.name)}`;
+  function requestQuote(plan: Plan) {
+    setPlanPick(plan); setMsg(""); setModal("contact");
   }
 
   const nav = [
-    [t.home, "#top"], [t.pricing, "#pricing"], [t.websites, "#features"], [t.landing, "#dashboard"], [t.custom, "#steps"], [t.about, "#faq"],
+    [t.home, "#top"], [t.pricing, "#packages"], [t.websites, "#features"], [t.landing, "#dashboard"], [t.custom, "#steps"], [t.about, "#faq"],
   ] as const;
 
   return (
@@ -101,7 +90,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
         <button className="pillBadge heroAnim" onClick={() => setModal("video")}>▶ {c.hero.badge}</button>
         <h1 className="heroAnim" style={{ animationDelay: ".12s" }}>{c.hero.titleLine1}<br />{c.hero.titleLine2} <span className="accentText">{c.hero.accentWord}</span></h1>
         <p className="heroAnim" style={{ animationDelay: ".24s" }}>{c.hero.subtitle}</p>
-        <a className="btn btnBlack btnLg heroAnim" style={{ animationDelay: ".36s" }} href="/signup">{c.hero.cta} <span className="dot" /></a>
+        <button className="btn btnBlack btnLg heroAnim" style={{ animationDelay: ".36s" }} onClick={() => { setPlanPick(null); setMsg(""); setModal("contact"); }}>{c.hero.cta} <span className="dot" /></button>
         <div className="dashFloat heroAnim" style={{ animationDelay: ".5s" }}><div className="dashMock">
           <aside><b>{c.brand.name}</b>{["Dashboard", "Orders", "Products", "Customers", "Analytics", "Settings"].map((x) => <span key={x} className={x === "Dashboard" ? "on" : ""}>{x}</span>)}</aside>
           <div className="dashMain">
@@ -150,27 +139,23 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             ["Tools to grow faster", "Marketing, analytics and automation built for modern merchants."]].map(([h, p]) =>
             <Reveal key={h}><article><h3>{h}</h3><p>{p}</p></article></Reveal>)}
         </div>
-        <a className="btn btnBlack btnLg" href="/signup">{t.startFree}</a>
-        <p className="reassure">✓ {t.noCard} &nbsp; ✓ {c.brand.trialDays}-day {t.trial} &nbsp; ✓ {t.cancel}</p>
+        <button className="btn btnBlack btnLg" onClick={() => { setPlanPick(null); setMsg(""); setModal("contact"); }}>{t.startFree}</button>
+        <p className="reassure">✓ {t.noCard} &nbsp; ✓ {t.trial} &nbsp; ✓ {t.cancel}</p>
       </section>
 
-      <section className="section" id="pricing">
+      <section className="section" id="packages"><span id="pricing" />
         <Reveal><h2>{c.pricing.heading}</h2></Reveal><p className="sub">{c.pricing.sub}</p>
-        <div className="duration">{([1, 3, 6, 12] as Duration[]).map((d) =>
-          <button key={d} className={duration === d ? "on" : ""} onClick={() => setDuration(d)}>{t.durations[d]}</button>)}</div>
         <div className="plans">
-          {plans.map((plan, pi) => { const p = priceFor(plan, duration); return (
+          {plans.map((plan, pi) => (
             <Reveal key={plan.id} delay={pi * 110}><article className={`plan ${plan.popular ? "popular" : ""}`} style={{ height: "100%" }}>
               {plan.popular && <span className="popBadge">{t.popular}</span>}
               <h3>{plan.name}</h3><p>{plan.description}</p>
-              {plan.monthlyBdt === 0 ? <><div className="price">Free</div><small>{c.brand.trialDays} days trial</small></>
-              : <><div className="price">৳{bnNum(p.perMonth)}<small>{t.month}</small></div>
-                  <small>or ${plan.usd} by card (USD){duration > 1 && <> · ৳{bnNum(p.total)} billed</>}</small>
-                  {p.save > 0 && <span className="saveBadge">Save ৳{bnNum(p.save)}</span>}</>}
+              <div className="price">{t.contactPrice}</div>
+              <small>{t.quoteNote}</small>
               <ul>{plan.features.map((f) => <li key={f}>✓ {f}</li>)}</ul>
-              <button className={`btn ${plan.popular ? "btnAccent" : "btnOutline"}`} onClick={() => checkout(plan)}>
-                {plan.monthlyBdt === 0 ? t.startFree : t.getStarted}</button>
-            </article></Reveal>); })}
+              <button className={`btn ${plan.popular ? "btnAccent" : "btnOutline"}`} onClick={() => requestQuote(plan)}>
+                {t.getStarted}</button>
+            </article></Reveal>))}
         </div>
       </section>
 
@@ -189,7 +174,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
 
       <section className="finalCta">
         <div>{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImgDark" src="/brand/logo-dark.webp" alt={`${c.brand.name} — Born To Build`} style={{ marginBottom: 22 }} /><h2>{t.finalH}</h2><p>Manage products, orders, payments, delivery and marketing — all from one powerful platform.</p>
-          <a className="btn btnAccent btnLg" href="/signup">{t.startSelling}</a></div>
+          <button className="btn btnAccent btnLg" onClick={() => { setPlanPick(null); setMsg(""); setModal("contact"); }}>{t.startFree}</button></div>
         <div className="nodes">{["Track orders automatically", "Real-time sales reports", "Manage customers & visitors", "Sync courier delivery"].map((n) => <span key={n}><i className="nodeDot" />{n}</span>)}<div className="flowLine" aria-hidden /></div>
       </section>
 
@@ -219,13 +204,13 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             {modal === "video" && <><h3>How {c.brand.name} works</h3><div className="videoBox">▶<p>Demo video coming soon — admin can add the YouTube link later.</p></div></>}
             {modal === "guide" && <><h3>Store setup guide</h3><ol className="guideList">{c.steps.map((s, i) => <li key={i}><b>{s.title}</b> — {s.text}</li>)}</ol></>}
             {(modal === "signup" || modal === "contact") && (
-              <><h3>{modal === "signup" ? `Start your ${c.brand.trialDays}-day free trial` : t.contact}</h3>
-              {planPick && <p className="sub left">Plan: <b>{planPick.name}</b>{planPick.monthlyBdt > 0 && <> — ৳{bnNum(planPick.monthlyBdt)}/month · EPS payment gateway coming soon</>}</p>}
+              <><h3>{modal === "signup" ? "Get a free consultation" : planPick ? t.getStarted : t.contact}</h3>
+              {planPick && <p className="sub left">Package: <b>{planPick.name}</b> — {t.contactPrice}. {t.quoteNote}</p>}
               <form className="form" onSubmit={(e) => { e.preventDefault(); submitLead(modal, e.currentTarget); }}>
                 <input name="name" placeholder="Your name" required aria-label="Your name" />
                 <input name="email" type="email" placeholder="Email" required aria-label="Email" />
                 <input name="phone" placeholder="Phone / WhatsApp" aria-label="Phone or WhatsApp" />
-                {modal === "contact" && <textarea name="message" placeholder="Your message" rows={4} aria-label="Your message" />}
+                {modal === "contact" && <textarea name="message" placeholder="Tell us about your website project" rows={4} aria-label="Your message" defaultValue={planPick ? `I am interested in the ${planPick.name} package. My website project: ` : ""} />}
                 <button className="btn btnAccent btnLg" disabled={!!sending}>{sending ? <><BrandSpinner /> Sending…</> : modal === "signup" ? t.startFree : "Send message"}</button>
                 {msg && <p className="formMsg"><span className="successCheck">✓</span>{msg}</p>}
               </form></>)}

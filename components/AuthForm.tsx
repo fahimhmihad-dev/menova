@@ -63,7 +63,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <h1>{isSignup ? "Start your online store today" : "Welcome back to Menova"}</h1>
         <p>Products, orders, bKash/Nagad payments and courier delivery — everything in one dashboard, built for Bangladesh businesses.</p>
         <ul>
-          <li>✓ 30-day free trial, no card needed</li>
+          <li>✓ Free consultation — price based on your project</li>
+          <li>✓ No monthly subscription</li>
           <li>✓ bKash, Nagad, Pathao &amp; Steadfast ready</li>
           <li>✓ Bangla + English support</li>
         </ul>
@@ -71,7 +72,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <section className="authCard">
         <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src="/brand/logo.webp" alt="Menova — Born To Build" /></a>
         <h2>{isSignup ? "Create your account" : "Log in to your store"}</h2>
-        {plan && isSignup && <p className="planBadge">Selected plan: {plan}</p>}
+        {plan && isSignup && <p className="planBadge">Interested in package: {plan}</p>}
         <form onSubmit={submit} className="authForm">
           {isSignup && <>
             <label>Your name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fahim" autoComplete="name" /></label>
@@ -82,7 +83,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           {error && <p className="authError" role="alert">{error}</p>}
           {notice && <p className="authNotice" role="status">{notice}</p>}
           <button className="btn btnAccent btnLg" disabled={busy} style={{ width: "100%" }}>
-            {busy ? <><BrandSpinner /> Please wait…</> : isSignup ? "Start for free" : "Login"}
+            {busy ? <><BrandSpinner /> Please wait…</> : isSignup ? "Create account" : "Login"}
           </button>
         </form>
         <p className="authSwitch">

@@ -5,7 +5,7 @@ import type { SiteContent } from "@/lib/types";
 
 interface Msg { role: "user" | "assistant"; content: string; offerLead?: boolean }
 
-const CHIPS = ["Pricing", "Free trial", "Payment methods", "How to start"];
+const CHIPS = ["Packages & price", "Free consultation", "Payment methods", "How to start"];
 const STORE_KEY = "menova-support-chat";
 
 

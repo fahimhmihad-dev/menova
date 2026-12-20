@@ -12,17 +12,14 @@ export interface ChatReply {
   offerLead?: boolean;
 }
 
-const bn = (n: number) => n.toLocaleString("en-IN");
-
-function planLines(c: SiteContent): string {
+function packageLines(c: SiteContent): string {
   return c.pricing.plans
-    .map((p) =>
-      p.monthlyBdt === 0
-        ? `• ${p.name} — Free (${c.brand.trialDays}-day trial)`
-        : `• ${p.name} — ৳${bn(p.monthlyBdt)}/month${p.popular ? " (most popular)" : ""} — ${p.features.slice(0, 3).join(", ")}`,
-    )
+    .map((p) => `• ${p.name}${p.popular ? " (most popular)" : ""} — ${p.features.slice(0, 3).join(", ")}`)
     .join("\n");
 }
+
+const PRICE_ANSWER = (c: SiteContent) =>
+  `Menova has no monthly subscription, so we don't show fixed prices. Our packages:\n${packageLines(c)}\n\nThe price depends on your website project. Contact us, tell us about your project, and we will discuss your requirements and inform you of the price before any work begins. You can leave your name and phone below and our team will contact you.`;
 
 interface Rule {
   keys: string[];
@@ -31,14 +28,13 @@ interface Rule {
 
 const RULES: Rule[] = [
   {
-    keys: ["price", "pricing", "plan", "cost", "dam", "daam", "koto", "taka", "charge", "subscription", "monthly", "দাম", "কত", "প্রাইস", "প্ল্যান"],
-    answer: (c) =>
-      `Here are our plans:\n${planLines(c)}\n\nLonger durations save more — 3 months 7% off, 6 months 10% off, yearly 17% off. You can start with the free ${c.brand.trialDays}-day trial, no card needed.`,
+    keys: ["price", "pricing", "package", "plan", "cost", "dam", "daam", "koto", "taka", "charge", "subscription", "monthly", "quote", "দাম", "কত", "প্রাইস", "প্যাকেজ", "প্ল্যান"],
+    answer: PRICE_ANSWER,
   },
   {
-    keys: ["trial", "free", "demo", "test", "try", "ফ্রি", "ট্রায়াল"],
-    answer: (c) =>
-      `Yes! Every new account starts with a free ${c.brand.trialDays}-day trial — no payment, no card, no hidden charges. Tap "Start for free" on the homepage and your store is ready in minutes.`,
+    keys: ["trial", "free", "demo", "test", "try", "consultation", "ফ্রি", "ট্রায়াল", "পরামর্শ"],
+    answer: () =>
+      `We offer a free consultation instead of a trial: tell us about your website project, we discuss your requirements, and then confirm a project-based price — no monthly subscription. Leave your name and phone below or tap "Get a free quote" on the homepage.`,
   },
   {
     keys: ["bkash", "nagad", "rocket", "payment", "pay", "eps", "card", "visa", "পেমেন্ট", "বিকাশ", "নগদ", "টাকা নিব", "payment method"],
@@ -57,7 +53,7 @@ const RULES: Rule[] = [
   {
     keys: ["start", "begin", "how", "kivabe", "kivaba", "shuru", "suru", "open", "create", "setup", "set up", "কিভাবে", "শুরু", "খুলব"],
     answer: (c) =>
-      `Getting started is easy:\n${c.steps.map((s, i) => `${i + 1}. ${s.title} — ${s.text}`).join("\n")}\n\nNo coding needed. Start your free ${c.brand.trialDays}-day trial from the homepage.`,
+      `Getting started is easy:\n${c.steps.map((s, i) => `${i + 1}. ${s.title} — ${s.text}`).join("\n")}\n\nNo coding needed. Contact us for a free consultation and a project-based quote.`,
   },
   {
     keys: ["landing", "ল্যান্ডিং"],
@@ -67,7 +63,7 @@ const RULES: Rule[] = [
   {
     keys: ["custom", "website", "site", "domain", "কাস্টম", "ওয়েবসাইট", "ডোমেইন"],
     answer: (c) =>
-      `You get a full store website with theme customization and your own custom domain on paid plans. Need something fully custom? Tell us what you have in mind and our team will help — share your name and phone below and we'll contact you.`,
+      `You get a full store website with theme customization and your own custom domain depending on your package and project. Need something fully custom? Tell us what you have in mind and our team will help — share your name and phone below and we'll contact you.`,
   },
   {
     keys: ["feature", "ki ki", "what can", "dashboard", "order", "product", "analytics", "ফিচার", "কি কি"],
@@ -91,23 +87,28 @@ const RULES: Rule[] = [
   {
     keys: ["salam", "hello", "hi", "hey", "assalamu", "হ্যালো", "সালাম"],
     answer: (c) =>
-      `Wa alaikum assalam! 👋 Welcome to ${c.brand.name} Support. Ask me about pricing, the free trial, payments, delivery — or tap a topic below.`,
+      `Wa alaikum assalam! 👋 Welcome to ${c.brand.name} Support. Ask me about packages & price, free consultation, payments, delivery — or tap a topic below.`,
   },
   {
     keys: ["thank", "dhonnobad", "thanks", "ধন্যবাদ"],
-    answer: () => `You're welcome! 😊 Anything else about your store? Pricing, trial, payment or delivery — just ask.`,
+    answer: () => `You're welcome! 😊 Anything else about your store? Packages & price, consultation, payment or delivery — just ask.`,
   },
 ];
 
 export function knowledgeAnswer(message: string, c: SiteContent): ChatReply {
   const text = message.toLowerCase().trim();
 
+  // Pricing questions always get the project-based-quote answer — never an
+  // amount, monthly figure or trial claim, whatever stored content says.
+  if (/(price|pricing|package|plan|cost|dam|daam|koto|taka|charge|subscription|monthly|quote|দাম|কত|প্রাইস|প্যাকেজ|প্ল্যান)/.test(text))
+    return { reply: PRICE_ANSWER(c), source: "knowledge", offerLead: true };
+
   // FAQ content first — exact-ish keyword overlap with admin-edited FAQs.
   let bestFaq: { score: number; a: string } | null = null;
   for (const f of c.faqs) {
     const words = f.q.toLowerCase().replace(/[?.,!]/g, "").split(/\s+/).filter((w) => w.length > 3);
     const score = words.filter((w) => text.includes(w)).length;
-    if (score >= 2 && (!bestFaq || score > bestFaq.score)) bestFaq = { score, a: f.a };
+    if (score >= 2 && !/trial|monthly|subscription|\/month|৳\s?[\d,]+|\$\s?[\d,]+/i.test(f.q + " " + f.a) && (!bestFaq || score > bestFaq.score)) bestFaq = { score, a: f.a };
   }
   if (bestFaq) return { reply: bestFaq.a, source: "knowledge" };
 
@@ -117,7 +118,7 @@ export function knowledgeAnswer(message: string, c: SiteContent): ChatReply {
 
   const fallback =
     c.support?.fallback ||
-    `I couldn't find an exact answer for that. Our team can help — leave your name and phone number below and we'll contact you shortly. You can also ask me about pricing, free trial, bKash/Nagad payment or Pathao/Steadfast delivery.`;
+    `I couldn't find an exact answer for that. Our team can help — leave your name and phone number below and we'll contact you shortly. You can also ask me about packages & price, free consultation, bKash/Nagad payment or Pathao/Steadfast delivery.`;
   return { reply: fallback, source: "fallback", offerLead: true };
 }
 
@@ -125,9 +126,9 @@ export function systemPrompt(c: SiteContent): string {
   return [
     `You are "Support", the friendly support assistant on the ${c.brand.name} website (${c.brand.name} — Born To Build), an all-in-one eCommerce store-builder platform for Bangladesh businesses.`,
     `Answer briefly and helpfully in the customer's language (English, Bangla or Banglish). Never invent prices, features or contact details beyond the facts below. If unsure, offer to take their name and phone so the team can contact them.`,
-    `Facts: Free trial ${c.brand.trialDays} days, no card needed. Plans:\n${planLines(c)}`,
+    `BUSINESS MODEL (strict): Menova has NO monthly subscription and NO fixed/package prices shown. NEVER quote any amount, monthly price, discount or free trial — even if older content or the customer mentions one. Price is decided after contact, based on the client\u2019s website project; Menova discusses requirements first, then informs the client of the price before work begins. For any price/dam question, explain this, list the packages, and offer to take name + phone for a quote. Free consultation is available. Packages:\n${packageLines(c)}`,
     `Integrations: ${c.features.integrations.join(", ")}. EPS Payment Gateway support is being added.`,
-    `Steps to start: ${c.steps.map((s) => s.title).join(" → ")}. No coding needed. Custom domain on paid plans.`,
+    `Steps to start: ${c.steps.map((s) => s.title).join(" → ")}. No coding needed. Custom domain depending on package/project.`,
     `FAQs:\n${c.faqs.map((f) => `Q: ${f.q}\nA: ${f.a}`).join("\n")}`,
   ].join("\n\n");
 }
