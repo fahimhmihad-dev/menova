@@ -21,9 +21,10 @@ function cleanText(s: string): string {
   // Keep the honest model statement intact ("no monthly subscription" is the
   // truth, not a subscription claim) while removing actual subscription claims.
   const KEEP = "\u0001KEEP_NO_SUB\u0001";
+  const KEEP_CAP = "\u0001KEEP_NO_SUB_CAP\u0001";
   const KEEP2 = "\u0001KEEP_PBP\u0001";
   return s
-    .replace(/\bNo monthly subscription/g, "No monthly subscription".replace("No", "\u0001CAP\u0001"))
+    .replace(/\bNo monthly subscription/g, KEEP_CAP)
     .replace(/no monthly subscription/gi, KEEP)
     .replace(/project-based pricing/gi, KEEP2)
     .replace(/(৳|\$)\s?[\d,]+(\.\d+)?\s*(\/month|per month|monthly)?/gi, "contact for price")
@@ -37,9 +38,9 @@ function cleanText(s: string): string {
     .replace(/\bplans\b/gi, "packages")
     .replace(/\bplan\b/gi, "package")
     .replace(/\bpricing\b/gi, "packages & price")
+    .split(KEEP_CAP).join("No monthly subscription")
     .split(KEEP).join("no monthly subscription")
-    .split(KEEP2).join("project-based pricing")
-    .split("\u0001CAP\u0001").join("No");
+    .split(KEEP2).join("project-based pricing");
 }
 
 export function sanitizeContent(input: SiteContent): SiteContent {
@@ -73,6 +74,25 @@ export function sanitizeContent(input: SiteContent): SiteContent {
   }));
   c.about = about;
   if (c.support) c.support = { greeting: cleanText(c.support.greeting), fallback: cleanText(c.support.fallback) };
+  // Old self-serve SaaS copy (stored content) -> project-based model copy.
+  if (/create your store|automate your/i.test(`${c.hero.titleLine1} ${c.hero.titleLine2}`)) {
+    c.hero.titleLine1 = DEFAULT_CONTENT.hero.titleLine1;
+    c.hero.titleLine2 = DEFAULT_CONTENT.hero.titleLine2;
+    c.hero.accentWord = DEFAULT_CONTENT.hero.accentWord;
+  }
+  if (/all-in-one eCommerce platform/i.test(c.hero.subtitle)) c.hero.subtitle = DEFAULT_CONTENT.hero.subtitle;
+  c.steps = c.steps.map((st, i) =>
+    /set up your store|start selling online|manage every order from one dashboard/i.test(`${st.title} ${st.text}`)
+      ? structuredClone(DEFAULT_CONTENT.steps[Math.min(i, DEFAULT_CONTENT.steps.length - 1)])
+      : st,
+  );
+  if (c.stats?.some((st) => /250\+|10L|45%|stores launched|sales processed|less manual/i.test(`${st.value} ${st.label}`)))
+    c.stats = structuredClone(DEFAULT_CONTENT.stats);
+  c.pricing.plans = c.pricing.plans.map((pl) => {
+    const def = DEFAULT_CONTENT.pricing.plans.find((d) => d.id === pl.id || d.name.toLowerCase() === pl.name.toLowerCase());
+    const saasLimit = pl.features.some((f) => /^\d[\d,]*\s+(stores?|orders|users|products)$/i.test(f.trim()) || /site builder|theme variants/i.test(f));
+    return def && saasLimit ? { ...pl, features: [...def.features] } : pl;
+  });
   return c;
 }
 

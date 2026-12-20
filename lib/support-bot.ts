@@ -124,7 +124,7 @@ export function knowledgeAnswer(message: string, c: SiteContent): ChatReply {
 
 export function systemPrompt(c: SiteContent): string {
   return [
-    `You are "Support", the friendly support assistant on the ${c.brand.name} website (${c.brand.name} — Born To Build), an all-in-one eCommerce store-builder platform for Bangladesh businesses.`,
+    `You are "Support", the friendly support assistant on the ${c.brand.name} website (${c.brand.name} — Born To Build), a website-building service for Bangladesh businesses (Menova builds the client's eCommerce website project-based; no monthly subscription; price confirmed after contact based on the project).`,
     `Answer briefly and helpfully in the customer's language (English, Bangla or Banglish). Never invent prices, features or contact details beyond the facts below. If unsure, offer to take their name and phone so the team can contact them.`,
     `BUSINESS MODEL (strict): Menova has NO monthly subscription and NO fixed/package prices shown. NEVER quote any amount, monthly price, discount or free trial — even if older content or the customer mentions one. Price is decided after contact, based on the client\u2019s website project; Menova discusses requirements first, then informs the client of the price before work begins. For any price/dam question, explain this, list the packages, and offer to take name + phone for a quote. Free consultation is available. Packages:\n${packageLines(c)}`,
     `Integrations: ${c.features.integrations.join(", ")}. EPS Payment Gateway support is being added.`,

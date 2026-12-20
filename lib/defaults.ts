@@ -6,22 +6,22 @@ export const DEFAULT_CONTENT: SiteContent = {
   brand: { name: "Menova", accent: "#ea481d", trialDays: 30, announcement: "", logoUrl: "" },
   hero: {
     badge: "Watch how it works",
-    titleLine1: "Create your store.",
-    titleLine2: "Automate your",
-    accentWord: "growth.",
+    titleLine1: "We build your store.",
+    titleLine2: "You grow your",
+    accentWord: "business.",
     subtitle:
-      "Menova is an all-in-one eCommerce platform to manage your store, products, orders, customers, analytics and landing pages — built for Bangladesh businesses.",
+      "Menova builds eCommerce websites for Bangladesh businesses — online store, landing page or custom site, with bKash/Nagad payment and Pathao/Steadfast delivery set up for you. No monthly subscription: price is confirmed after discussing your project.",
     cta: "Get a free quote",
   },
   stats: [
-    { value: "250+", label: "Stores launched with Menova" },
-    { value: "৳10L+", label: "Sales processed through our platform" },
-    { value: "45%", label: "Less manual work with automation" },
+    { value: "Project-based", label: "No monthly subscription" },
+    { value: "Bangla + English", label: "Support in your language" },
+    { value: "Client portal", label: "Track every step" },
   ],
   steps: [
     { title: "Contact us", text: "Tell us about your website project and the package you are interested in." },
     { title: "Discuss your project", text: "We review your requirements together and confirm a project-based price for your website." },
-    { title: "Launch & start selling", text: "We build and set up your store, then you manage every order from one dashboard." },
+    { title: "Launch & start selling", text: "We build and set up your store; you manage orders from your store's own admin, and follow the project from your Menova client portal." },
   ],
   features: {
     leftTitle: "Store setup, done right",
@@ -35,13 +35,13 @@ export const DEFAULT_CONTENT: SiteContent = {
     sub: "No monthly subscription. Choose a package, contact us, and we will confirm the price based on your website project.",
     plans: [
       { id: "starter", name: "Starter", description: "For solo builders and early teams.", monthlyBdt: 0, usd: 0, popular: false,
-        features: ["1 store", "100 orders", "1 user", "50 products", "Standard support", "Custom domain", "Theme variants", "Site builder"] },
+        features: ["Online store website", "Product & category setup", "bKash/Nagad payment setup", "Pathao/Steadfast delivery setup", "Bangla + English", "Client portal", "Standard support"] },
       { id: "growth", name: "Growth", description: "For teams that need more control.", monthlyBdt: 0, usd: 0, popular: true,
-        features: ["1 store", "500 orders", "3 users", "50 products", "Standard support", "Custom domain", "Theme variants", "Marketing pixels & GTM"] },
+        features: ["Everything in Starter", "Landing page included", "Marketing pixels & GTM", "Custom domain setup", "Priority support"] },
       { id: "commercial", name: "Commercial", description: "Balance between growth and enterprise.", monthlyBdt: 0, usd: 0, popular: false,
-        features: ["1 store", "1,000 orders", "5 users", "1,000 products", "Priority support", "Custom domain", "Theme customization", "Marketing pixels & GTM", "Site builder"] },
+        features: ["Everything in Growth", "Custom design", "Advanced features as discussed", "Priority support"] },
       { id: "enterprise", name: "Enterprise", description: "For scaling teams and advanced needs.", monthlyBdt: 0, usd: 0, popular: false,
-        features: ["5 stores", "2,000 orders", "10 users", "5,000 products", "Priority support", "Custom domain", "Theme customization", "Marketing pixels & GTM", "Site builder"] },
+        features: ["Custom website / web app", "Multiple projects as discussed", "Dedicated support"] },
     ],
   },
   faqs: [

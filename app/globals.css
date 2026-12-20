@@ -326,12 +326,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
 .leadRow{animation:fadeUp .45s ease both}
 .saveMsg{display:flex;align-items:center;gap:8px}
 
-/* Reduced motion: kill non-essential animation, show everything */
+/* Reduced motion: static gradient m, no sweep/pulse */
 @media (prefers-reduced-motion: reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
-  .reveal,.heroAnim{opacity:1;transform:none}
-  .accentText{color:var(--accent);-webkit-text-fill-color:var(--accent)}
-  .marqueeTrack{animation:none;flex-wrap:wrap;width:auto;justify-content:center}
+  .brandLoaderSweep{animation:none;width:120px;opacity:1}
+  .brandLoaderLetter,.brandLoaderTag{opacity:1;transform:none}
+  .brandLoaderIcon{animation:none}
 }
 
 /* ===== Menova branded loader (Supabase-style) ===== */
@@ -339,7 +338,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
 @keyframes loaderRing{0%{transform:scale(.72);opacity:.55}100%{transform:scale(1.55);opacity:0}}
 @keyframes loaderGlow{0%,100%{opacity:.45;transform:scale(1)}50%{opacity:.85;transform:scale(1.14)}}
 @keyframes loaderLetter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
-@keyframes loaderBar{0%{transform:translateX(-110%)}55%{transform:translateX(60%)}100%{transform:translateX(230%)}}
+@keyframes loaderSweep{0%{width:0;opacity:1}55%{width:120px;opacity:1}82%{width:120px;opacity:1}92%{width:120px;opacity:0}100%{width:0;opacity:0}}
 @keyframes loaderIconPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
 @keyframes spinDash{to{stroke-dashoffset:-100}}
 @keyframes mPulse{0%,100%{opacity:1}50%{opacity:.45}}
@@ -351,19 +350,14 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
 
 .brandLoader{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}
 .brandLoaderIconWrap{position:relative;width:132px;height:132px;display:grid;place-items:center;margin-bottom:14px}
+.brandLoaderSweep{animation:loaderSweep 1.7s cubic-bezier(.65,0,.3,1) infinite}
 .brandLoaderIcon{width:118px;height:118px;position:relative;z-index:2;animation:loaderIconPulse 2.2s ease-in-out 1.15s infinite;filter:drop-shadow(0 14px 26px rgba(234,72,29,.22))}
-.brandLoaderRect{stroke-dasharray:100;stroke-dashoffset:100;animation:loaderDraw 1.05s cubic-bezier(.65,0,.3,1) .05s forwards}
-.brandLoaderM{stroke-dasharray:100;stroke-dashoffset:100;animation:loaderDraw .8s cubic-bezier(.65,0,.3,1) .55s forwards}
-.brandLoaderRing{position:absolute;inset:6px;border-radius:34px;border:2px solid rgba(234,72,29,.5);animation:loaderRing 2.1s cubic-bezier(.22,.8,.3,1) .7s infinite;z-index:1}
-.brandLoaderRing2{border-color:rgba(28,115,164,.45);animation-delay:1.75s}
 .brandLoaderGlow{position:absolute;inset:14px;border-radius:50%;background:radial-gradient(circle,rgba(234,72,29,.28),rgba(28,115,164,.14) 62%,transparent 72%);filter:blur(10px);animation:loaderGlow 2.2s ease-in-out infinite;z-index:0}
 .brandLoaderWord{font-size:42px;font-weight:800;letter-spacing:-.03em;color:var(--navy);line-height:1.05;display:flex}
 .brandLoaderLetter{display:inline-block;opacity:0;animation:loaderLetter .55s cubic-bezier(.22,.8,.3,1) forwards}
 .brandLoaderLetterAccent{color:var(--accent)}
 .brandLoaderTag{color:var(--brand-blue);font-weight:700;font-size:14px;letter-spacing:.22em;text-transform:uppercase;opacity:0;animation:loaderLetter .6s ease .95s forwards}
 .brandLoaderTag::after{content:"";display:block}
-.brandLoaderBar{margin-top:22px;width:min(220px,58vw);height:5px;border-radius:999px;background:#e8eef3;overflow:hidden}
-.brandLoaderBar span{display:block;height:100%;width:42%;border-radius:999px;background:linear-gradient(90deg,var(--accent),#f2663a,var(--brand-blue));animation:loaderBar 1.35s cubic-bezier(.45,0,.35,1) infinite}
 .brandLoaderCompact .brandLoaderIconWrap{width:92px;height:92px}
 .brandLoaderCompact .brandLoaderIcon{width:82px;height:82px}
 .brandLoaderCompact .brandLoaderWord{font-size:30px}
@@ -371,18 +365,14 @@ input:focus,textarea:focus,select:focus{border-color:var(--brand-blue);outline:n
 /* Inline button/form spinner */
 .brandSpinner{display:inline-grid;place-items:center;flex:none;vertical-align:-3px}
 .brandSpinnerIcon{width:100%;height:100%}
-.brandSpinner .brandLoaderRect{stroke-dasharray:34 66;stroke-dashoffset:0;animation:spinDash 1.05s linear infinite}
-.brandSpinner .brandLoaderM{stroke-dasharray:none;stroke-dashoffset:0;animation:mPulse 1.05s ease-in-out infinite}
 .btn[disabled]{opacity:.72;cursor:wait;transform:none}
 .btn[disabled]::after{display:none}
 
-/* Reduced motion: static logo + bar, no draw/pulse/loop */
+/* Reduced motion: static gradient m, no sweep/pulse */
 @media (prefers-reduced-motion: reduce){
-  .brandLoaderRect,.brandLoaderM{stroke-dashoffset:0}
+  .brandLoaderSweep{animation:none;width:120px;opacity:1}
   .brandLoaderLetter,.brandLoaderTag{opacity:1;transform:none}
-  .brandLoaderRing{display:none}
-  .brandLoaderBar span{width:100%;transform:none}
-  .brandSpinner .brandLoaderRect{stroke-dasharray:none}
+  .brandLoaderIcon{animation:none}
 }
 
 /* ===== Support chatbot bubble ===== */
