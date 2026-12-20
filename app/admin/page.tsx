@@ -1,0 +1,169 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { Lead, SiteContent } from "@/lib/types";
+
+type Tab = "overview" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
+
+export default function Admin() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [content, setContent] = useState<SiteContent | null>(null);
+  const [source, setSource] = useState("");
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [tab, setTab] = useState<Tab>("overview");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/leads");
+    if (res.status === 401) { setAuthed(false); return; }
+    setAuthed(true);
+    const c = await (await fetch("/api/content")).json();
+    setContent(c.content); setSource(c.source);
+    setLeads((await res.json()).leads ?? []);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function login(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr("");
+    const fd = new FormData(e.currentTarget);
+    const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }) });
+    if (res.ok) load(); else setErr("Invalid email or password");
+  }
+
+  async function save(reset = false) {
+    setMsg("Saving…");
+    const res = await fetch("/api/content", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reset ? { reset: true } : { content }) });
+    const data = await res.json();
+    if (res.ok) { setContent(data.content); setSource(data.source); setMsg(`Saved ✓ (${data.source === "supabase" ? "Supabase" : "demo mode — add Supabase env vars for permanent storage"})`); }
+    else setMsg(data.error || "Save failed");
+  }
+
+  if (authed === null) return <div className="loginWrap"><p>Loading…</p></div>;
+
+  if (!authed) return (
+    <div className="loginWrap"><div className="loginCard">
+      <a className="logo" href="/"><span className="logoMark">M</span>Menova</a>
+      <h1>Admin login</h1><p>Manage your Menova website content, pricing, FAQ and leads.</p>
+      <form className="form" onSubmit={login}>
+        <input name="email" type="email" placeholder="Admin email" required />
+        <input name="password" type="password" placeholder="Password" required />
+        {err && <p className="err">{err}</p>}
+        <button className="btn btnAccent btnLg">Login</button>
+      </form>
+      <p style={{ marginTop: 16, fontSize: 13 }}>Demo (local only): admin@menova / menova123 — set ADMIN_EMAIL + ADMIN_PASSWORD_HASH in Vercel before launch.</p>
+    </div></div>
+  );
+
+  if (!content) return <div className="loginWrap"><p>Loading content…</p></div>;
+  const c = content;
+  const set = (fn: (draft: SiteContent) => void) => { const d = structuredClone(c); fn(d); setContent(d); };
+
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["hero", "Hero & Stats"], ["pricing", "Pricing Plans"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
+
+  return (
+    <div className="adminWrap" style={{ ["--accent" as string]: c.brand.accent }}>
+      <aside className="adminSide">
+        <a className="logo" href="/"><span className="logoMark">M</span>{c.brand.name}</a>
+        {tabs.map(([id, label]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>)}
+        <button onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); setAuthed(false); }}>Logout</button>
+        <a href="/" style={{ color: "#c4cbda", padding: "11px 14px", fontWeight: 600 }}>← View website</a>
+      </aside>
+      <main className="adminMain">
+        <h1>Admin Panel</h1>
+        <p style={{ color: "var(--gray)" }}>Storage: <b>{source === "supabase" ? "Supabase ✓" : "Demo mode (add Supabase env vars in Vercel)"}</b></p>
+        {msg && <p className="formMsg">{msg}</p>}
+
+        {tab === "overview" && <div className="adminCard"><h2>Overview</h2>
+          <div className="kpis">
+            <div><small>Leads</small><strong>{leads.length}</strong></div>
+            <div><small>Plans</small><strong>{c.pricing.plans.length}</strong></div>
+            <div><small>FAQs</small><strong>{c.faqs.length}</strong></div>
+            <div><small>Trial</small><strong>{c.brand.trialDays} days</strong></div>
+          </div>
+          <p style={{ color: "var(--gray)" }}>Edit content in the tabs, then press Save — changes appear on the landing page immediately.</p>
+          <button className="btn btnAccent" onClick={() => save()}>Save all changes</button></div>}
+
+        {tab === "hero" && <div className="adminCard"><h2>Hero</h2>
+          <label>Badge<input value={c.hero.badge} onChange={(e) => set((d) => { d.hero.badge = e.target.value; })} /></label>
+          <div className="row2">
+            <label>Title line 1<input value={c.hero.titleLine1} onChange={(e) => set((d) => { d.hero.titleLine1 = e.target.value; })} /></label>
+            <label>Title line 2<input value={c.hero.titleLine2} onChange={(e) => set((d) => { d.hero.titleLine2 = e.target.value; })} /></label>
+            <label>Accent word<input value={c.hero.accentWord} onChange={(e) => set((d) => { d.hero.accentWord = e.target.value; })} /></label>
+            <label>CTA label<input value={c.hero.cta} onChange={(e) => set((d) => { d.hero.cta = e.target.value; })} /></label>
+          </div>
+          <label>Subtitle<textarea rows={3} value={c.hero.subtitle} onChange={(e) => set((d) => { d.hero.subtitle = e.target.value; })} /></label>
+          <h2>Stats (placeholder — put real numbers)</h2>
+          {c.stats.map((s, i) => <div className="row2" key={i}>
+            <label>Value<input value={s.value} onChange={(e) => set((d) => { d.stats[i].value = e.target.value; })} /></label>
+            <label>Label<input value={s.label} onChange={(e) => set((d) => { d.stats[i].label = e.target.value; })} /></label></div>)}
+          <h2>Steps</h2>
+          {c.steps.map((s, i) => <div key={i} style={{ display: "grid", gap: 10 }}>
+            <label>Step {i + 1} title<input value={s.title} onChange={(e) => set((d) => { d.steps[i].title = e.target.value; })} /></label>
+            <label>Text<textarea rows={2} value={s.text} onChange={(e) => set((d) => { d.steps[i].text = e.target.value; })} /></label></div>)}
+          <button className="btn btnAccent" onClick={() => save()}>Save</button></div>}
+
+        {tab === "pricing" && <div className="adminCard"><h2>Pricing plans</h2>
+          <label>Heading<input value={c.pricing.heading} onChange={(e) => set((d) => { d.pricing.heading = e.target.value; })} /></label>
+          {c.pricing.plans.map((p, i) => <div key={p.id} style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 18, display: "grid", gap: 12 }}>
+            <div className="row2">
+              <label>Name<input value={p.name} onChange={(e) => set((d) => { d.pricing.plans[i].name = e.target.value; })} /></label>
+              <label>Description<input value={p.description} onChange={(e) => set((d) => { d.pricing.plans[i].description = e.target.value; })} /></label>
+              <label>Monthly BDT (0 = free)<input type="number" value={p.monthlyBdt} onChange={(e) => set((d) => { d.pricing.plans[i].monthlyBdt = Number(e.target.value); })} /></label>
+              <label>USD<input type="number" value={p.usd} onChange={(e) => set((d) => { d.pricing.plans[i].usd = Number(e.target.value); })} /></label>
+            </div>
+            <label>Features (one per line)<textarea rows={5} value={p.features.join("\n")}
+              onChange={(e) => set((d) => { d.pricing.plans[i].features = e.target.value.split("\n").filter(Boolean); })} /></label>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={p.popular}
+                onChange={(e) => set((d) => { d.pricing.plans.forEach((x) => { x.popular = false; }); d.pricing.plans[i].popular = e.target.checked; })} /> Popular plan</label>
+          </div>)}
+          <button className="btn btnAccent" onClick={() => save()}>Save pricing</button></div>}
+
+        {tab === "faq" && <div className="adminCard"><h2>FAQ</h2>
+          {c.faqs.map((f, i) => <div key={i} style={{ display: "grid", gap: 10 }}>
+            <label>Question {i + 1}<input value={f.q} onChange={(e) => set((d) => { d.faqs[i].q = e.target.value; })} /></label>
+            <label>Answer<textarea rows={3} value={f.a} onChange={(e) => set((d) => { d.faqs[i].a = e.target.value; })} /></label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn btnOutline" style={{ width: "auto" }} onClick={() => set((d) => { if (i > 0) [d.faqs[i - 1], d.faqs[i]] = [d.faqs[i], d.faqs[i - 1]]; })}>↑ Move up</button>
+              <button className="btn btnOutline" style={{ width: "auto" }} onClick={() => set((d) => { d.faqs.splice(i, 1); })}>Delete</button>
+            </div></div>)}
+          <button className="btn btnOutline" onClick={() => set((d) => { d.faqs.push({ q: "New question?", a: "Answer…" }); })}>+ Add FAQ</button>
+          <button className="btn btnAccent" onClick={() => save()}>Save FAQ</button></div>}
+
+        {tab === "footer" && <div className="adminCard"><h2>Footer & company</h2>
+          {(["address", "phone", "email", "whatsapp", "facebook", "youtube", "linkedin"] as const).map((k) =>
+            <label key={k}>{k}<input value={c.footer[k]} onChange={(e) => set((d) => { d.footer[k] = e.target.value; })} /></label>)}
+          <h2>Features / integrations</h2>
+          <label>Left title<input value={c.features.leftTitle} onChange={(e) => set((d) => { d.features.leftTitle = e.target.value; })} /></label>
+          <label>Left text<textarea rows={2} value={c.features.leftText} onChange={(e) => set((d) => { d.features.leftText = e.target.value; })} /></label>
+          <label>Integrations (comma separated)<input value={c.features.integrations.join(", ")}
+            onChange={(e) => set((d) => { d.features.integrations = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
+          <button className="btn btnAccent" onClick={() => save()}>Save</button></div>}
+
+        {tab === "leads" && <div className="adminCard"><h2>Leads</h2>
+          {leads.length === 0 && <p style={{ color: "var(--gray)" }}>No leads yet. Newsletter, signup and contact submissions will appear here.</p>}
+          {leads.map((l) => <div className="leadRow" key={l.id}>
+            <div><b>{l.name || l.email}</b> · {l.kind}{l.plan && <> · {l.plan}</>}<br />
+              <small>{l.email}{l.phone && <> · {l.phone}</>} · {new Date(l.created_at).toLocaleString()}</small>
+              {l.message && <p>{l.message}</p>}</div>
+            <button className="btn btnOutline" style={{ width: "auto", height: "fit-content" }}
+              onClick={async () => { await fetch("/api/leads", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: l.id }) }); load(); }}>Delete</button>
+          </div>)}</div>}
+
+        {tab === "settings" && <div className="adminCard"><h2>Site settings</h2>
+          <label>Brand name<input value={c.brand.name} onChange={(e) => set((d) => { d.brand.name = e.target.value; })} /></label>
+          <label>Accent color<input type="color" value={c.brand.accent} onChange={(e) => set((d) => { d.brand.accent = e.target.value; })} /></label>
+          <label>Trial days<input type="number" value={c.brand.trialDays} onChange={(e) => set((d) => { d.brand.trialDays = Number(e.target.value); })} /></label>
+          <label>Announcement bar (empty = hidden)<input value={c.brand.announcement} onChange={(e) => set((d) => { d.brand.announcement = e.target.value; })} /></label>
+          <button className="btn btnAccent" onClick={() => save()}>Save settings</button>
+          <hr style={{ borderColor: "var(--line)" }} />
+          <p style={{ color: "var(--gray)" }}>Admin password is set via Vercel env vars (ADMIN_EMAIL, ADMIN_PASSWORD_HASH). EPS payment keys go in EPS_* env vars when Fahim receives them — checkout shows “coming soon” until then.</p>
+          <button className="btn btnOutline" onClick={() => { if (confirm("Reset all content to defaults?")) save(true); }}>Reset to defaults</button></div>}
+      </main>
+    </div>
+  );
+}

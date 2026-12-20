@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env*.local
+*.log
+.DS_Store
+next-env.d.ts
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

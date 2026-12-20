@@ -1,0 +1,36 @@
+export interface Plan {
+  id: string;
+  name: string;
+  description: string;
+  monthlyBdt: number; // 0 = free trial plan
+  usd: number;
+  popular: boolean;
+  features: string[];
+}
+
+export interface Faq {
+  q: string;
+  a: string;
+}
+
+export interface SiteContent {
+  brand: { name: string; accent: string; trialDays: number; announcement: string };
+  hero: { badge: string; titleLine1: string; titleLine2: string; accentWord: string; subtitle: string; cta: string };
+  stats: { value: string; label: string }[];
+  steps: { title: string; text: string }[];
+  features: { leftTitle: string; leftText: string; rightTitle: string; rightText: string; integrations: string[] };
+  pricing: { heading: string; sub: string; plans: Plan[] };
+  faqs: Faq[];
+  footer: { address: string; phone: string; email: string; whatsapp: string; facebook: string; youtube: string; linkedin: string };
+}
+
+export interface Lead {
+  id: string;
+  kind: "newsletter" | "signup" | "contact";
+  name?: string;
+  email: string;
+  phone?: string;
+  message?: string;
+  plan?: string;
+  created_at: string;
+}
