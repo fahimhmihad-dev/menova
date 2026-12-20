@@ -60,8 +60,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
     <main className="authWrap">
       <section className="authSide">
         <div className="authSideContent">
-          <h1>{isSignup ? "Start your online store today" : "Welcome back to Menova"}</h1>
-          <p>Products, orders, bKash/Nagad payments and courier delivery — everything in one dashboard, built for Bangladesh businesses.</p>
+          <h1>{isSignup ? "Start your website project today" : "Welcome back to Menova"}</h1>
+          <p>We build your website, you follow progress, payments and support in your client portal — built for Bangladesh businesses.</p>
           <ul>
             <li>✓ Free consultation — price based on your project</li>
             <li>✓ No monthly subscription</li>
@@ -72,12 +72,12 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       </section>
       <section className="authCard">
         <a href="/" aria-label="Menova home">{/* eslint-disable-next-line @next/next/no-img-element */}<img className="logoImg" src="/brand/logo.webp" alt="Menova — Born To Build" /></a>
-        <h2>{isSignup ? "Create your account" : "Log in to your store"}</h2>
+        <h2>{isSignup ? "Create your account" : "Log in to your client portal"}</h2>
         {plan && isSignup && <p className="planBadge">Interested in package: {plan}</p>}
         <form onSubmit={submit} className="authForm">
           {isSignup && <>
             <label>Your name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fahim" autoComplete="name" /></label>
-            <label>Store name<input required value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="e.g. Fahim Fashion" /></label>
+            <label>Business name<input required value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="e.g. Fahim Fashion" /></label>
           </>}
           <label>Email<input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
           <label>Password<PasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" autoComplete={isSignup ? "new-password" : "current-password"} /></label>

@@ -5,8 +5,9 @@ import type { Lead, SiteContent } from "@/lib/types";
 import ImageUpload from "@/components/ImageUpload";
 import PasswordInput from "@/components/PasswordInput";
 import BrandLoader, { BrandSpinner } from "@/components/BrandLoader";
+import AdminClients from "@/components/AdminClients";
 
-type Tab = "overview" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
+type Tab = "overview" | "clients" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
 
 export default function Admin() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -69,7 +70,7 @@ export default function Admin() {
   const c = content;
   const set = (fn: (draft: SiteContent) => void) => { const d = structuredClone(c); fn(d); setContent(d); };
 
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["hero", "Hero & Stats"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["clients", "Clients"], ["hero", "Hero & Stats"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["settings", "Settings"]];
 
   return (
     <div className="adminWrap" style={{ ["--accent" as string]: c.brand.accent }}>
@@ -94,6 +95,8 @@ export default function Admin() {
           </div>
           <p style={{ color: "var(--gray)" }}>Edit content in the tabs, then press Save — changes appear on the landing page immediately.</p>
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save all changes"}</button></div>}
+
+        {tab === "clients" && <AdminClients />}
 
         {tab === "hero" && <div className="adminCard"><h2>Hero</h2>
           <label>Badge<input value={c.hero.badge} onChange={(e) => set((d) => { d.hero.badge = e.target.value; })} /></label>

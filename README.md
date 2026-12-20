@@ -100,3 +100,19 @@ callback lead form when it can't answer (saved to Admin → Leads as a contact l
 - **AI layer (optional):** set `AI_API_KEY` in Vercel (any OpenAI-compatible endpoint via
   `AI_BASE_URL` / `AI_MODEL`) and `POST /api/chat` answers with a Menova system prompt +
   recent history, server-side only. Any AI error falls back to the built-in answers.
+
+## Client portal
+Menova builds websites for clients (project-based price after contact, no
+subscription). Clients log in at `/login` → `/dashboard` client portal:
+project timeline (Consultation→Design→Development→Content→Review→Live),
+preview feedback (approve / request change), quote & payment history with
+printable invoice, support tickets, file upload/download, website/domain/
+hosting info with expiry warnings, and in-portal notifications.
+Admin manages everything in `/admin` → **Clients** (create project, stage,
+quote, record payments, reply tickets, upload deliverables); updates create
+client notifications automatically. Admin portal API requires
+`SUPABASE_SERVICE_ROLE_KEY`. Optional notification email: set
+`RESEND_API_KEY` + `EMAIL_FROM` in Vercel; without them, in-portal
+notifications still work. Run the client-portal section of
+`supabase/schema.sql` (projects/payments/tickets/ticket_messages/files/
+notifications/project_feedback + private `menova-files` bucket) once.

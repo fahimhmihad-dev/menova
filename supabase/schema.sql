@@ -105,3 +105,114 @@ drop policy if exists "menova-images customer upload" on storage.objects;
 create policy "menova-images customer upload" on storage.objects for insert
   to authenticated
   with check (bucket_id = 'menova-images' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Client portal (project-based agency model) ---------------------------
+create table if not exists public.projects (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  title text not null default 'My Website Project',
+  package_name text,
+  stage text not null default 'Consultation' check (stage in ('Consultation','Design','Development','Content','Review','Live')),
+  stage_dates jsonb not null default '{}'::jsonb,
+  next_step text,
+  preview_url text, live_url text, client_admin_url text,
+  domain text, domain_expiry date, hosting_expiry date,
+  quote_total numeric not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  amount numeric not null check (amount > 0),
+  method text, note text,
+  paid_at date not null default current_date,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.tickets (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid references public.projects(id) on delete set null,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  subject text not null,
+  status text not null default 'open' check (status in ('open','replied','resolved')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.ticket_messages (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null references public.tickets(id) on delete cascade,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  sender text not null check (sender in ('client','admin')),
+  body text not null,
+  attachment_url text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.files (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid references public.projects(id) on delete set null,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null, path text not null,
+  size bigint, mime text,
+  source text not null default 'client' check (source in ('client','menova')),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  title text not null, body text,
+  kind text not null default 'update',
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.project_feedback (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  action text not null check (action in ('approved','change_requested')),
+  note text,
+  created_at timestamptz not null default now()
+);
+alter table public.projects enable row level security;
+alter table public.payments enable row level security;
+alter table public.tickets enable row level security;
+alter table public.ticket_messages enable row level security;
+alter table public.files enable row level security;
+alter table public.notifications enable row level security;
+alter table public.project_feedback enable row level security;
+-- Clients read own project/payments; admin writes via service-role API only.
+drop policy if exists "projects own read" on public.projects;
+create policy "projects own read" on public.projects for select to authenticated using (owner_id = auth.uid());
+drop policy if exists "payments own read" on public.payments;
+create policy "payments own read" on public.payments for select to authenticated using (owner_id = auth.uid());
+drop policy if exists "tickets own" on public.tickets;
+create policy "tickets own" on public.tickets for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+drop policy if exists "ticket_messages own read" on public.ticket_messages;
+create policy "ticket_messages own read" on public.ticket_messages for select to authenticated using (owner_id = auth.uid());
+drop policy if exists "ticket_messages client insert" on public.ticket_messages;
+create policy "ticket_messages client insert" on public.ticket_messages for insert to authenticated with check (owner_id = auth.uid() and sender = 'client');
+drop policy if exists "files own read" on public.files;
+create policy "files own read" on public.files for select to authenticated using (owner_id = auth.uid());
+drop policy if exists "files client insert" on public.files;
+create policy "files client insert" on public.files for insert to authenticated with check (owner_id = auth.uid() and source = 'client');
+drop policy if exists "files client delete" on public.files;
+create policy "files client delete" on public.files for delete to authenticated using (owner_id = auth.uid() and source = 'client');
+drop policy if exists "notifications own" on public.notifications;
+create policy "notifications own" on public.notifications for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+drop policy if exists "feedback own" on public.project_feedback;
+create policy "feedback own" on public.project_feedback for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+-- Private file bucket: clients access only their own <uid>/ folder;
+-- admin deliverables are uploaded server-side (service role) into the
+-- client's folder, so the client can download them with signed URLs.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('menova-files', 'menova-files', false, 10485760)
+on conflict (id) do update set public = false, file_size_limit = 10485760;
+drop policy if exists "menova-files own read" on storage.objects;
+create policy "menova-files own read" on storage.objects for select to authenticated
+  using (bucket_id = 'menova-files' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "menova-files own insert" on storage.objects;
+create policy "menova-files own insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'menova-files' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "menova-files own delete" on storage.objects;
+create policy "menova-files own delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'menova-files' and (storage.foldername(name))[1] = auth.uid()::text);
