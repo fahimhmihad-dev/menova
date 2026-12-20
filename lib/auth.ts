@@ -3,13 +3,17 @@ import { cookies } from "next/headers";
 
 /** Simple env-based admin auth. Password is never sent to the client:
  *  ADMIN_PASSWORD_HASH holds its SHA-256 hex digest. Session is an
- *  HMAC-signed cookie (ADMIN_SESSION_SECRET). Demo fallback for local dev
- *  only: admin@menova / menova123 when env vars are unset. */
+ *  HMAC-signed cookie (ADMIN_SESSION_SECRET). In production there is no
+ *  demo fallback: login fails closed until ADMIN_EMAIL,
+ *  ADMIN_PASSWORD_HASH and ADMIN_SESSION_SECRET are set in Vercel.
+ *  The demo fallback below works only in local development. */
 
 const COOKIE = "menova_admin";
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const isProd = process.env.NODE_ENV === "production";
 
 export function checkCredentials(email: string, password: string): boolean {
+  if (isProd && (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD_HASH || !process.env.ADMIN_SESSION_SECRET)) return false;
   const adminEmail = process.env.ADMIN_EMAIL || "admin@menova";
   const hash = process.env.ADMIN_PASSWORD_HASH || sha256("menova123");
   if (email.trim().toLowerCase() !== adminEmail.toLowerCase()) return false;

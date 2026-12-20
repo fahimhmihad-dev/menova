@@ -12,7 +12,7 @@ cp .env.example .env.local   # fill what you have; app also runs in demo mode wi
 npm run dev                  # http://localhost:3000  (admin at /admin)
 ```
 
-Demo admin login (local only, when env vars unset): `admin@menova` / `menova123`
+Admin login uses `ADMIN_EMAIL` + `ADMIN_PASSWORD_HASH` from env vars. In production there is no demo fallback — set a strong, unique admin password hash in Vercel before launch, and never reuse a password that appeared in docs, chat, or git history.
 
 ## Deploy on Vercel
 

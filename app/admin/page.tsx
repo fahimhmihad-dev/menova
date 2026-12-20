@@ -61,7 +61,6 @@ export default function Admin() {
         {err && <p className="err">{err}</p>}
         <button className="btn btnAccent btnLg" disabled={busy === "login"}>{busy === "login" ? <><BrandSpinner /> Logging in…</> : "Login"}</button>
       </form>
-      <p style={{ marginTop: 16, fontSize: 13 }}>Demo (local only): admin@menova / menova123 — set ADMIN_EMAIL + ADMIN_PASSWORD_HASH in Vercel before launch.</p>
     </div></div>
   );
 
