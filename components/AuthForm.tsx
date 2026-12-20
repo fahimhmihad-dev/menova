@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { BrandSpinner } from "./BrandLoader";
+import PasswordInput from "./PasswordInput";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
 
 export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -79,7 +80,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <label>Store name<input required value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="e.g. Fahim Fashion" /></label>
           </>}
           <label>Email<input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
-          <label>Password<input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" autoComplete={isSignup ? "new-password" : "current-password"} /></label>
+          <label>Password<PasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" autoComplete={isSignup ? "new-password" : "current-password"} /></label>
           {error && <p className="authError" role="alert">{error}</p>}
           {notice && <p className="authNotice" role="status">{notice}</p>}
           <button className="btn btnAccent btnLg" disabled={busy} style={{ width: "100%" }}>

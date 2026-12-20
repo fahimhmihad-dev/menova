@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Lead, SiteContent } from "@/lib/types";
 import ImageUpload from "@/components/ImageUpload";
+import PasswordInput from "@/components/PasswordInput";
 import BrandLoader, { BrandSpinner } from "@/components/BrandLoader";
 
 type Tab = "overview" | "hero" | "pricing" | "faq" | "footer" | "leads" | "settings";
@@ -57,7 +58,7 @@ export default function Admin() {
       <h1>Admin login</h1><p>Manage your Menova website content, packages, FAQ and leads.</p>
       <form className="form" onSubmit={login}>
         <input name="email" type="email" placeholder="Admin email" required />
-        <input name="password" type="password" placeholder="Password" required />
+        <PasswordInput name="password" placeholder="Password" required autoComplete="current-password" />
         {err && <p className="err">{err}</p>}
         <button className="btn btnAccent btnLg" disabled={busy === "login"}>{busy === "login" ? <><BrandSpinner /> Logging in…</> : "Login"}</button>
       </form>

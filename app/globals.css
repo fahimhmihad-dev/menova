@@ -503,6 +503,11 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;bor
 .authForm label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--gray)}
 .authForm input{padding:13px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;font-weight:500;color:var(--ink);background:#fff;min-height:48px}
 .authForm input:focus{outline:3px solid rgba(28,115,164,.35);border-color:var(--brand-blue)}
+.passwordField{position:relative;display:block}
+.passwordField input{width:100%;padding-right:48px!important;box-sizing:border-box}
+.passwordToggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:38px;height:38px;border:0;border-radius:10px;background:transparent;color:var(--brand-blue);cursor:pointer;padding:0}
+.passwordToggle:hover{background:#e3f0f7;color:var(--accent)}
+.passwordToggle:focus-visible{outline:3px solid rgba(28,115,164,.45);outline-offset:1px}
 .authError{background:#fdecea;color:#b3261e;border:1px solid #f5c6c0;padding:12px 14px;border-radius:12px;font-size:14px}
 .authNotice{background:#e8f6ec;color:#146c2e;border:1px solid #bfe6cb;padding:12px 14px;border-radius:12px;font-size:14px}
 .authSwitch{color:var(--gray);font-size:14px}.authSwitch a{color:var(--accent);font-weight:700}
