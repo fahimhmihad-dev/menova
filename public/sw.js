@@ -2,7 +2,7 @@
    Navigations are network-first (fresh content online, cached/offline
    fallback offline). Static assets use stale-while-revalidate.
    API requests are never cached. */
-const CACHE = "menova-v1";
+const CACHE = "menova-v2";
 const PRECACHE = ["/", "/offline.html", "/manifest.webmanifest", "/brand/icon-192.png", "/brand/icon-512.png", "/brand/logo.webp"];
 
 self.addEventListener("install", (event) => {

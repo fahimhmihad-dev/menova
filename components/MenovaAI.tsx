@@ -188,6 +188,7 @@ function Markdown({ text }: { text: string }) {
 
 export default function MenovaAI() {
   const [chats, setChats] = useState<Chat[]>([]);
+  const [chatsOwner, setChatsOwner] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -219,8 +220,13 @@ export default function MenovaAI() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const userIdRef = useRef<string | null>(null);
+  const chatsOwnerRef = useRef<string | null>(null);
 
-  const active = chats.find((c) => c.id === activeId) || null;
+  // Never render another account's chats, even for one frame during an
+  // account switch: history is visible only when its owner matches.
+  const visibleChats = authChecked && user && chatsOwner === user.id ? chats : [];
+  const visibleLibrary = authChecked && user && chatsOwner === user.id ? library : [];
+  const active = visibleChats.find((c) => c.id === activeId) || null;
   const messages = active?.messages || [];
   const quotaOut = quota !== null && quota.remaining <= 0;
   const firstName = user
@@ -230,32 +236,9 @@ export default function MenovaAI() {
     ? timeGreeting(now, firstName ? firstName.charAt(0).toUpperCase() + firstName.slice(1) : undefined)
     : null;
 
-  useEffect(() => {
-    // Chats/library are loaded per-user in the effect below, once auth
-    // is known — guests never see a previous user's history.
-    fetch("/api/ai/quota")
-      .then((r) => r.json())
-      .then((q) => setQuota(q as Quota))
-      .catch(() => {});
-    if (new URLSearchParams(window.location.search).get("limit") === "1") setLimitOpen(true);
-    const authParam = new URLSearchParams(window.location.search).get("auth");
-    if (authParam === "login" || authParam === "signup") setAuthMode(authParam);
-    const sb = getBrowserSupabase();
-    if (!sb) { setAuthChecked(true); return; }
-    const apply = (u: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null) => {
-      if (!u) { setUser(null); return; }
-      const meta = u.user_metadata || {};
-      const name = String(meta.name || meta.full_name || "").trim();
-      setUser({ id: u.id, email: u.email || "", name: name || (u.email || "").split("@")[0] });
-    };
-    sb.auth.getSession().then(({ data }) => { apply(data.session?.user ?? null); setAuthChecked(true); }).catch(() => setAuthChecked(true));
-    const { data: sub } = sb.auth.onAuthStateChange((_e, session) => { apply(session?.user ?? null); setAuthChecked(true); });
-    return () => sub.subscription.unsubscribe();
-  }, []);
-
-  // Privacy: history + library belong to the logged-in user only.
-  // Logout / guest => clear view; login => load only that user's data.
   const clearPrivateState = useCallback(() => {
+    chatsOwnerRef.current = null;
+    setChatsOwner(null);
     setChats([]);
     setActiveId(null);
     setLibrary([]);
@@ -271,29 +254,62 @@ export default function MenovaAI() {
   }, []);
 
   useEffect(() => {
+    // Chats/library are loaded per-user in the effect below, once auth
+    // is known — guests never see a previous user's history.
+    fetch("/api/ai/quota")
+      .then((r) => r.json())
+      .then((q) => setQuota(q as Quota))
+      .catch(() => {});
+    if (new URLSearchParams(window.location.search).get("limit") === "1") setLimitOpen(true);
+    const authParam = new URLSearchParams(window.location.search).get("auth");
+    if (authParam === "login" || authParam === "signup") setAuthMode(authParam);
+    const sb = getBrowserSupabase();
+    if (!sb) { setAuthChecked(true); return; }
+    try { localStorage.removeItem(LEGACY_STORE_KEY); localStorage.removeItem(LEGACY_LIBRARY_KEY); } catch { /* ignore */ }
+    let authEventSeen = false;
+    const apply = (u: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null) => {
+      const nextId = u?.id ?? null;
+      if (userIdRef.current !== nextId) {
+        // Account changed (login/logout/switch): wipe the previous
+        // account's view synchronously, before the new user renders.
+        clearPrivateState();
+        userIdRef.current = nextId;
+      }
+      if (!u) { setUser(null); return; }
+      const meta = u.user_metadata || {};
+      const name = String(meta.name || meta.full_name || "").trim();
+      setUser({ id: u.id, email: u.email || "", name: name || (u.email || "").split("@")[0] });
+    };
+    sb.auth.getSession().then(({ data }) => {
+      if (!authEventSeen) apply(data.session?.user ?? null);
+      setAuthChecked(true);
+    }).catch(() => setAuthChecked(true));
+    const { data: sub } = sb.auth.onAuthStateChange((_e, session) => {
+      authEventSeen = true;
+      apply(session?.user ?? null);
+      setAuthChecked(true);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [clearPrivateState]);
+
+  useEffect(() => {
     if (!authChecked) return;
     userIdRef.current = user?.id ?? null;
     if (!user) { clearPrivateState(); return; }
     const uid = user.id;
-    const load = <T,>(key: string, legacyKey: string, valid: (v: T) => boolean): T[] => {
+    const load = <T,>(key: string, valid: (v: T) => boolean): T[] => {
       try {
-        let raw = localStorage.getItem(key);
-        if (raw === null) {
-          const legacy = localStorage.getItem(legacyKey);
-          if (legacy !== null) {
-            // One-time migration of pre-fix chats to this user.
-            localStorage.setItem(key, legacy);
-            localStorage.removeItem(legacyKey);
-            raw = legacy;
-          }
-        }
+        const raw = localStorage.getItem(key);
         if (!raw) return [];
         const parsed = JSON.parse(raw) as T[];
         return Array.isArray(parsed) ? parsed.filter(valid) : [];
       } catch { return []; }
     };
-    setChats(load<Chat>(storeKeyFor(uid), LEGACY_STORE_KEY, (c) => Boolean(c && c.id && Array.isArray(c.messages))));
-    setLibrary(load<LibraryItem>(libraryKeyFor(uid), LEGACY_LIBRARY_KEY, (i) => Boolean(i && i.id && i.name)));
+    if (userIdRef.current !== uid) return; // stale effect after switch
+    setChats(load<Chat>(storeKeyFor(uid), (c) => Boolean(c && c.id && Array.isArray(c.messages))));
+    setLibrary(load<LibraryItem>(libraryKeyFor(uid), (i) => Boolean(i && i.id && i.name)));
+    chatsOwnerRef.current = uid;
+    setChatsOwner(uid);
     setActiveId(null);
   }, [authChecked, user?.id, clearPrivateState]);
 
@@ -323,9 +339,9 @@ export default function MenovaAI() {
   const persist = useCallback((next: Chat[]) => {
     const uid = user?.id;
     if (!uid) return; // guests have no history to save
-    // Only update the visible list if this user is still logged in
-    // (an in-flight reply must not reappear after logout).
-    if (userIdRef.current === uid) setChats(next);
+    // Only update the visible list if this user still owns the view
+    // (an in-flight reply must not reappear after logout/switch).
+    if (userIdRef.current === uid && chatsOwnerRef.current === uid) setChats(next);
     try {
       const slim = next.slice(0, 50).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, ...m }) => m) }));
       localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
@@ -345,7 +361,7 @@ export default function MenovaAI() {
   }
 
   function deleteChat(id: string) {
-    persist(chats.filter((c) => c.id !== id));
+    persist(visibleChats.filter((c) => c.id !== id));
     if (activeId === id) setActiveId(null);
   }
 
@@ -403,7 +419,7 @@ export default function MenovaAI() {
       const item: LibraryItem = { ...att, id: `lib${Date.now().toString(36)}`, addedAt: Date.now() };
       const next = [item, ...prev.filter((i) => i.name !== att.name)].slice(0, 24);
       try { localStorage.setItem(libraryKeyFor(uid), JSON.stringify(next)); } catch { /* storage full — keep in memory */ }
-      return userIdRef.current === uid ? next : prev;
+      return userIdRef.current === uid && chatsOwnerRef.current === uid ? next : prev;
     });
   }
   function deleteFromLibrary(id: string) {
@@ -412,7 +428,7 @@ export default function MenovaAI() {
     setLibrary((prev) => {
       const next = prev.filter((i) => i.id !== id);
       try { localStorage.setItem(libraryKeyFor(uid), JSON.stringify(next)); } catch { /* ignore */ }
-      return next;
+      return userIdRef.current === uid && chatsOwnerRef.current === uid ? next : prev;
     });
   }
   async function shrinkImage(dataUrl: string): Promise<string> {
@@ -496,13 +512,13 @@ export default function MenovaAI() {
   async function generateImage(prompt: string) {
     const userMsg: Msg = { role: "user", content: `🎨 Create an image: ${prompt}` };
     let chatId = activeId;
-    let baseChats = chats;
+    let baseChats = visibleChats;
     if (!chatId) {
       chatId = `c${Date.now().toString(36)}`;
-      baseChats = [{ id: chatId, title: `Image: ${prompt.slice(0, 40)}`, messages: [userMsg], updatedAt: Date.now() }, ...chats];
+      baseChats = [{ id: chatId, title: `Image: ${prompt.slice(0, 40)}`, messages: [userMsg], updatedAt: Date.now() }, ...visibleChats];
       setActiveId(chatId);
     } else {
-      baseChats = chats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c));
+      baseChats = visibleChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c));
     }
     persist(baseChats);
     setBusy(true);
@@ -521,10 +537,10 @@ export default function MenovaAI() {
       const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; reply?: string; quota?: Quota; error?: string };
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
-        setBusy(false); setUser(null); persist(chats); setActiveId(activeId); openAuth("login"); return;
+        setBusy(false); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
       }
       if (data.error === "quota_exhausted") {
-        setBusy(false); limitShownRef.current = true; setLimitOpen(true); persist(chats); setActiveId(activeId); return;
+        setBusy(false); limitShownRef.current = true; setLimitOpen(true); persist(visibleChats); setActiveId(activeId); return;
       }
       if (data.image && data.cropped) {
         assistant = { role: "assistant", content: "Here is your image 🎨", image: data.image };
@@ -575,7 +591,7 @@ export default function MenovaAI() {
       ...(att?.kind === "image" && att.dataUrl ? { image: att.dataUrl } : {}),
     };
     let chatId = activeId;
-    let baseChats = chats;
+    let baseChats = visibleChats;
     let history: Msg[] = [];
     if (!chatId) {
       chatId = `c${Date.now().toString(36)}`;
@@ -585,12 +601,12 @@ export default function MenovaAI() {
         messages: [userMsg],
         updatedAt: Date.now(),
       };
-      baseChats = [chat, ...chats];
+      baseChats = [chat, ...visibleChats];
       setActiveId(chatId);
     } else {
-      const cur = chats.find((c) => c.id === chatId);
+      const cur = visibleChats.find((c) => c.id === chatId);
       history = (cur?.messages || []).map(({ image: _img, ...m }) => m);
-      baseChats = chats.map((c) =>
+      baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
     }
@@ -643,7 +659,7 @@ export default function MenovaAI() {
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false);
         setUser(null);
-        persist(chats);
+        persist(visibleChats);
         setActiveId(activeId);
         openAuth("login");
         return;
@@ -652,7 +668,7 @@ export default function MenovaAI() {
         setBusy(false);
         limitShownRef.current = true;
         setLimitOpen(true);
-        persist(chats);
+        persist(visibleChats);
         setActiveId(activeId);
         return;
       }
@@ -710,8 +726,8 @@ export default function MenovaAI() {
         {user && (
         <div className="maiHistory">
           <p className="maiHistoryLabel">Recent chats</p>
-          {chats.length === 0 && <p className="maiHistoryEmpty">No chats yet.<br />Ask your first question!</p>}
-          {chats.map((c) => (
+          {visibleChats.length === 0 && <p className="maiHistoryEmpty">No chats yet.<br />Ask your first question!</p>}
+          {visibleChats.map((c) => (
             <div key={c.id} className={`maiHistItem${c.id === activeId ? " on" : ""}`}>
               <button
                 type="button"
@@ -976,8 +992,8 @@ export default function MenovaAI() {
             <h2>Your library</h2>
             <p className="maiAuthSub">Files you attached before in this browser.</p>
             <input className="maiLibrarySearch" value={librarySearch} onChange={(e) => setLibrarySearch(e.target.value)} placeholder="Search your files…" aria-label="Search your files" />
-            {library.filter((i) => i.name.toLowerCase().includes(librarySearch.trim().toLowerCase())).length === 0 ? (
-              <p className="maiLibraryEmpty">{library.length === 0 ? "No files yet. Attach a photo or file and it will appear here." : "No files match your search."}</p>
+            {visibleLibrary.filter((i) => i.name.toLowerCase().includes(librarySearch.trim().toLowerCase())).length === 0 ? (
+              <p className="maiLibraryEmpty">{visibleLibrary.length === 0 ? "No files yet. Attach a photo or file and it will appear here." : "No files match your search."}</p>
             ) : (
               <div className="maiLibraryGrid">
                 {library
