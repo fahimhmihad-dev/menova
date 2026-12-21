@@ -216,3 +216,17 @@ create policy "menova-files own insert" on storage.objects for insert to authent
 drop policy if exists "menova-files own delete" on storage.objects;
 create policy "menova-files own delete" on storage.objects for delete to authenticated
   using (bucket_id = 'menova-files' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Admin invoices + settings (service-role only; RLS locked, no policies).
+create table if not exists public.invoices (
+  id uuid primary key default gen_random_uuid(),
+  invoice_no text, client_name text, data jsonb not null,
+  total numeric, currency text,
+  created_at timestamptz default now(), updated_at timestamptz default now()
+);
+alter table public.invoices enable row level security;
+create table if not exists public.admin_settings (
+  key text primary key, value jsonb,
+  created_at timestamptz default now(), updated_at timestamptz default now()
+);
+alter table public.admin_settings enable row level security;

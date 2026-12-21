@@ -36,16 +36,58 @@ function fmtDate(iso: string) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
 }
 
+type PaymentInfo = { bankName: string; accountName: string; accountNumber: string };
+
 export default function AdminInvoice() {
   const [inv, setInv] = useState<Invoice>(blank);
   const [saved, setSaved] = useState<Invoice[]>([]);
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [localPending, setLocalPending] = useState<Invoice[]>([]);
+  const paymentDefault = useRef<PaymentInfo>({ bankName: "", accountName: "", accountNumber: "" });
   const previewRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.6);
 
+  async function api(body?: Record<string, unknown>) {
+    const res = await fetch("/api/admin/invoices", body
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+      : undefined);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Invoice request failed");
+    return data;
+  }
+
   useEffect(() => {
-    try { setSaved(JSON.parse(localStorage.getItem(LS_KEY) || "[]")); } catch { setSaved([]); }
+    (async () => {
+      let local: Invoice[] = [];
+      try { local = JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch { local = []; }
+      try {
+        const data = await api();
+        if (data.paymentInfo) {
+          paymentDefault.current = data.paymentInfo;
+          setInv((p) => (p.bankName || p.accountName || p.accountNumber ? p : { ...p, ...data.paymentInfo }));
+        }
+        let list: Invoice[] = data.invoices ?? [];
+        if (Array.isArray(local) && local.length) {
+          // One-time import of browser-saved invoices, then clear local copy.
+          const imported = await api({ action: "import", invoices: local });
+          list = [...(imported.invoices ?? []), ...list];
+          localStorage.removeItem(LS_KEY);
+          setMsg(`Imported ${local.length} browser-saved invoice(s) to Supabase ✓`);
+        }
+        setSaved(list);
+      } catch (e) {
+        if (Array.isArray(local) && local.length) setLocalPending(local);
+        setMsg(e instanceof Error ? e.message : "Could not load saved invoices");
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function newInvoice() {
+    setInv({ ...blank(), ...paymentDefault.current });
+    setMsg("");
+  }
 
   useEffect(() => {
     const el = previewRef.current; if (!el) return;
@@ -68,18 +110,43 @@ export default function AdminInvoice() {
     return { subtotal, discount, tax, total, paid, due: total - paid };
   }, [inv]);
 
-  function persist(list: Invoice[]) { setSaved(list); localStorage.setItem(LS_KEY, JSON.stringify(list)); }
-  function saveInvoice() {
-    const record = { ...inv, id: inv.id || `inv-${Date.now()}` };
-    const list = saved.some((s) => s.id === record.id)
-      ? saved.map((s) => (s.id === record.id ? record : s))
-      : [record, ...saved];
-    persist(list); setInv(record); setMsg(`Saved ✓ ${record.invoiceNo}`);
+  async function saveInvoice() {
+    setBusy(true);
+    try {
+      const data = await api({ action: "save", invoice: inv });
+      const record = data.invoice as Invoice;
+      setSaved((list) => list.some((s) => s.id === record.id)
+        ? list.map((s) => (s.id === record.id ? record : s))
+        : [record, ...list]);
+      paymentDefault.current = { bankName: record.bankName, accountName: record.accountName, accountNumber: record.accountNumber };
+      setInv(record); setMsg(`Saved to Supabase ✓ ${record.invoiceNo}`);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Save failed");
+    } finally { setBusy(false); }
   }
-  function deleteInvoice(id: string) {
+  async function deleteInvoice(id: string) {
     if (!window.confirm("Delete this saved invoice?")) return;
-    persist(saved.filter((s) => s.id !== id));
-    if (inv.id === id) setInv(blank());
+    setBusy(true);
+    try {
+      await api({ action: "delete", id });
+      setSaved((list) => list.filter((s) => s.id !== id));
+      if (inv.id === id) newInvoice();
+      setMsg("Deleted ✓");
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Delete failed");
+    } finally { setBusy(false); }
+  }
+  async function importLocal() {
+    setBusy(true);
+    try {
+      const data = await api({ action: "import", invoices: localPending });
+      setSaved((list) => [...(data.invoices ?? []), ...list]);
+      localStorage.removeItem(LS_KEY);
+      setMsg(`Imported ${localPending.length} browser-saved invoice(s) to Supabase ✓`);
+      setLocalPending([]);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Import failed");
+    } finally { setBusy(false); }
   }
 
   const cur = inv.currency;
@@ -95,8 +162,13 @@ export default function AdminInvoice() {
 
       <div className="adminCard invForm">
         <h2>Invoice Generator</h2>
-        <p style={{ color: "var(--gray)" }}>Fill the form, preview updates live. Print / Download PDF gives an exact A4 invoice. Saved invoices stay in this browser.</p>
+        <p style={{ color: "var(--gray)" }}>Fill the form, preview updates live. Print / Download PDF gives an exact A4 invoice. Saved invoices are stored in Supabase — available on any device.</p>
         {msg && <p className="formMsg">{msg}</p>}
+        {localPending.length > 0 && (
+          <p className="formMsg">{localPending.length} invoice(s) saved in this browser are not in Supabase yet.{" "}
+            <button type="button" className="btn btnOutline" disabled={busy} onClick={importLocal}>Import to Supabase</button>
+          </p>
+        )}
 
         <div className="row2">
           <label>Client name<input value={inv.clientName} placeholder="Client / business name" onChange={(e) => set({ clientName: e.target.value })} /></label>
@@ -142,8 +214,8 @@ export default function AdminInvoice() {
 
         <div className="invActions">
           <button type="button" className="btn btnAccent" onClick={() => window.print()}>🖨 Print / Download PDF</button>
-          <button type="button" className="btn btnOutline" onClick={saveInvoice}>Save invoice</button>
-          <button type="button" className="btn btnOutline" onClick={() => { setInv(blank()); setMsg(""); }}>+ New invoice</button>
+          <button type="button" className="btn btnOutline" disabled={busy} onClick={saveInvoice}>{busy ? "Saving…" : "Save invoice"}</button>
+          <button type="button" className="btn btnOutline" onClick={newInvoice}>+ New invoice</button>
         </div>
 
         {saved.length > 0 && <>
