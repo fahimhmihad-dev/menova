@@ -1504,3 +1504,19 @@ html[data-theme="dark"] .maiComposer:focus-within{border-color:#38617f;box-shado
   .maiWrap,.maiWrap *, .maiWrap *::before,.maiWrap *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .maiScroll,.maiHistory{scroll-behavior:auto!important}
 }
+
+/* Menova AI — Claude-style time greeting */
+@keyframes maiStarTurn{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.maiEmpty{padding-top:18vh}
+.maiGreeting{display:flex;align-items:center;justify-content:center;gap:14px;min-height:1.25em;margin:0;font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-size:clamp(32px,5vw,46px);font-weight:400;letter-spacing:-.01em;line-height:1.2;color:#1f1e1d;text-align:center}
+.maiGreetingStar{flex:none;color:var(--accent);animation:maiStarTurn 36s linear infinite}
+html[data-theme="dark"] .maiGreeting{color:#f5f1ea}
+@media(max-width:640px){
+  .maiEmpty{padding-top:10vh}
+  .maiGreeting{font-size:31px;gap:10px}
+  .maiGreetingStar{width:26px;height:26px}
+}
+.maiEmpty h1.maiGreeting{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-size:clamp(32px,5vw,46px);font-weight:400;letter-spacing:-.01em;color:#1f1e1d;margin:0}
+.maiEmpty h1.maiGreeting span{color:inherit}
+html[data-theme="dark"] .maiEmpty h1.maiGreeting{color:#f5f1ea}
+@media(max-width:640px){.maiEmpty h1.maiGreeting{font-size:31px}}

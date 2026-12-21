@@ -24,6 +24,14 @@ const STORE_KEY = "menova-ai-chats";
 const LIBRARY_KEY = "menova-ai-library";
 interface LibraryItem extends Attachment { id: string; addedAt: number }
 
+/** Claude-style time-based greeting, in the visitor's local time. */
+function timeGreeting(date: Date, firstName?: string): string {
+  const h = date.getHours();
+  if (h >= 22 || h < 5) return "Hello, night owl";
+  const base = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return firstName ? `${base}, ${firstName}` : base;
+}
+
 const SUGGESTIONS = [
   { icon: "🎨", title: "Create an image", sub: "Describe it and I will draw it for you", image: true },
   { icon: "💡", title: "Give me a business idea", sub: "Online business in Bangladesh on a small budget" },
@@ -201,6 +209,7 @@ export default function MenovaAI() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
+  const [now, setNow] = useState<Date | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const limitShownRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -209,6 +218,12 @@ export default function MenovaAI() {
   const active = chats.find((c) => c.id === activeId) || null;
   const messages = active?.messages || [];
   const quotaOut = quota !== null && quota.remaining <= 0;
+  const firstName = user
+    ? (user.name || "").trim().split(/\s+/)[0].replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'-]/g, "")
+    : "";
+  const greeting = now
+    ? timeGreeting(now, firstName ? firstName.charAt(0).toUpperCase() + firstName.slice(1) : undefined)
+    : null;
 
   useEffect(() => {
     try {
@@ -243,6 +258,13 @@ export default function MenovaAI() {
     sb.auth.getSession().then(({ data }) => { apply(data.session?.user ?? null); setAuthChecked(true); }).catch(() => setAuthChecked(true));
     const { data: sub } = sb.auth.onAuthStateChange((_e, session) => { apply(session?.user ?? null); setAuthChecked(true); });
     return () => sub.subscription.unsubscribe();
+  }, []);
+
+  // Local clock for the greeting; refresh each minute so it flips on time.
+  useEffect(() => {
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
@@ -725,10 +747,12 @@ export default function MenovaAI() {
         <div className="maiScroll" ref={scrollRef}>
           {messages.length === 0 && !busy && streaming === null ? (
             <div className="maiEmpty">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/icon.webp" alt="" width={56} height={56} className="maiEmptyLogo" />
-              <h1>Hello, I'm <span>Menova AI</span></h1>
-              <p>How can I help you today? Ask me anything.</p>
+              <h1 className="maiGreeting">
+                <svg className="maiGreetingStar" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+                  <path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7" />
+                </svg>
+                <span>{greeting ?? " "}</span>
+              </h1>
               <div className="maiSuggest">
                 {SUGGESTIONS.map((s) => (
                   <button key={s.title} type="button" onClick={() => {
@@ -843,7 +867,7 @@ export default function MenovaAI() {
               ref={taRef}
               value={input}
               rows={1}
-              placeholder={quotaOut ? "Public quota used up — resets at midnight" : !user ? "Log in to ask anything…" : imageMode ? "Describe the image you want…" : "Ask anything…"}
+              placeholder={quotaOut ? "Public quota used up — resets at midnight" : imageMode ? "Describe the image you want…" : "How can I help you today?"}
               onChange={(e) => {
                 setInput(e.target.value);
                 e.target.style.height = "auto";
