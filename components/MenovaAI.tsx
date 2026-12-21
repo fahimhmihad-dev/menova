@@ -590,7 +590,11 @@ export default function MenovaAI() {
             <div className="maiUserRow">
               <span className="maiUserAvatar" aria-hidden="true">{(user.name || user.email || "M").slice(0, 1).toUpperCase()}</span>
               <span className="maiUserMeta"><b>{user.name}</b><small>{user.email}</small></span>
-              <button type="button" className="maiLogout" onClick={logout}>Log out</button>
+              <button type="button" className="maiLogout" onClick={logout} title="Log out" aria-label="Log out">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" />
+                </svg>
+              </button>
             </div>
           )}
           <a href="/" className="maiBackHome">← Menova website</a>
