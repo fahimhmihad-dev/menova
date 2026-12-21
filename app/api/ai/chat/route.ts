@@ -40,14 +40,14 @@ Math & reasoning:
 - Write ALL mathematics in LaTeX: inline math as $...$ and display equations as $$...$$ on their own lines. Never write math as plain text like x^2 + x + 1$ or ln^2(x) outside LaTeX delimiters.
 - For code: give working code, briefly explain it, and mentally trace it for bugs/edge cases before answering.`;
 
-// Per-user rate limit: at most 1 request per 2 seconds (in-memory,
+// Per-user rate limit: at most 1 request per 0.8 seconds (in-memory,
 // per server instance — enough to slow scripted abuse).
 const rateStore = globalThis as unknown as { __menovaAiRate?: Map<string, number> };
 function rateLimited(userId: string): boolean {
   if (!rateStore.__menovaAiRate) rateStore.__menovaAiRate = new Map();
   const now = Date.now();
   const last = rateStore.__menovaAiRate.get(userId) ?? 0;
-  if (now - last < 2000) return true;
+  if (now - last < 800) return true;
   rateStore.__menovaAiRate.set(userId, now);
   return false;
 }
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         error: "rate_limited",
-        reply: "You are sending messages too fast. Please wait a couple of seconds and try again.",
+        reply: "Please wait a few seconds, then send your message again.",
       },
       { status: 429 },
     );
@@ -163,7 +163,8 @@ export async function POST(req: Request) {
   let reply: string | null = null;
   let upstreamStatus = 0;
   let imageRejected = false;
-  async function callModel(withImage: boolean): Promise<string | null> {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  async function callModelOnce(withImage: boolean): Promise<{ text: string | null; status: number; retryable: boolean }> {
     try {
       const res = await fetch(`${base}/chat/completions`, {
         method: "POST",
@@ -195,16 +196,29 @@ export async function POST(req: Request) {
       });
       upstreamStatus = res.status;
       if (res.ok) {
-        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-        return data.choices?.[0]?.message?.content?.trim() || null;
+        const data = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[] };
+        const text = data.choices?.[0]?.message?.content?.trim() || null;
+        if (!text) console.error("[menova-ai] upstream empty reply", { status: res.status, withImage, imageBytes: image.length });
+        return { text, status: res.status, retryable: !text };
       }
       const errText = (await res.text().catch(() => "")).slice(0, 500);
       console.error("[menova-ai] upstream error", { status: res.status, withImage, imageBytes: image.length, errText });
-      return null;
+      return { text: null, status: res.status, retryable: res.status === 429 || res.status >= 500 };
     } catch (e) {
+      // Timeout (AbortSignal) and network failures are transient.
+      upstreamStatus = 0;
       console.error("[menova-ai] upstream fetch failed", { withImage, imageBytes: image.length, error: String(e).slice(0, 300) });
-      return null;
+      return { text: null, status: 0, retryable: true };
     }
+  }
+  async function callModel(withImage: boolean): Promise<string | null> {
+    const first = await callModelOnce(withImage);
+    if (first.text || !first.retryable) return first.text;
+    const backoff = first.status === 429 ? 2500 : 1200;
+    console.error("[menova-ai] retrying upstream once", { status: first.status, withImage, backoff });
+    await sleep(backoff);
+    const second = await callModelOnce(withImage);
+    return second.text;
   }
   reply = await callModel(Boolean(image));
   if (!reply && image && upstreamStatus !== 429) {

@@ -525,23 +525,40 @@ export default function MenovaAI() {
         ? await sb.auth.getSession().catch(() => ({ data: { session: null } }))
         : { data: { session: null } };
       const accessToken = sessionData.session?.access_token;
-      const res = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
-        body: JSON.stringify({
-          message: att?.kind === "text" ? `${text}\n\n--- Attached file: ${att.name} ---\n${att.text || ""}` : text,
-          history,
-          ...(att?.kind === "image" && att.dataUrl ? { image: att.dataUrl } : {}),
-        }),
+      const payload = JSON.stringify({
+        message: att?.kind === "text" ? `${text}\n\n--- Attached file: ${att.name} ---\n${att.text || ""}` : text,
+        history,
+        ...(att?.kind === "image" && att.dataUrl ? { image: att.dataUrl } : {}),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        reply?: string;
-        quota?: Quota;
-        error?: string;
-      };
+      // Auto-retry once on transient failures (rate limit, upstream
+      // 5xx, network) so a simple question never just fails.
+      let res: Response | null = null;
+      let data: { reply?: string; quota?: Quota; error?: string } = {};
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await fetch("/api/ai/chat", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+            },
+            body: payload,
+          });
+          data = (await res.json().catch(() => ({}))) as typeof data;
+        } catch (e) {
+          console.error("[menova-ai] chat request failed", e);
+          res = null;
+          data = {};
+        }
+        const transient =
+          !res ||
+          data.error === "rate_limited" ||
+          data.error === "ai_unavailable" ||
+          res.status >= 500;
+        if (!transient || attempt === 1) break;
+        await new Promise((r) => setTimeout(r, data.error === "rate_limited" ? 2200 : 1500));
+      }
+      if (!res) throw new Error("network");
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false);
@@ -559,7 +576,7 @@ export default function MenovaAI() {
         setActiveId(activeId);
         return;
       }
-      reply = data.reply || "Sorry, no reply was received. Please try again.";
+      reply = data.error === "rate_limited" ? "Please wait a few seconds, then send your message again." : data.reply || "Sorry, no reply was received. Please try again.";
     } catch {
       reply = "Sorry, there was a connection problem. Please try again.";
     }
