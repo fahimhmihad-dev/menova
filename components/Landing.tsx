@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Plan, SiteContent } from "@/lib/types";
 import { Reveal, CountUp } from "@/components/Reveal";
 import { BrandSpinner } from "@/components/BrandLoader";
@@ -54,7 +54,10 @@ const T = {
     svStep: "STEP", svQuoteTitle: "Get a free quote", svQuoteSub: "Tell us about your project — no monthly fees.", svName: "Your name", svNameVal: "Rahim Fashion", svPackage: "Package", svPackageVal: "Growth package", svQuoteBtn: "Get a quote",
     svChecks: ["Design confirmed", "Payment gateway connected", "Delivery service active", "Price confirmed"],
     svProduct: "Premium Panjabi", svOrderOk: "Order confirmed", svAddCart: "Add to cart",
-    hvSale: "Eid Collection 2026", hvOff: "Up to 30% off — cash on delivery", hvShop: "Shop now", hvOrder: "Order Now", hvNewOrder: "New order received", hvPaid: "bKash payment successful", hvDelivery: "Pathao delivery booked", hvSales: "Today's sales", hvJustNow: "Just now", hvStore: "Rongdhonu Fashion" },
+    hvSale: "Eid Collection 2026", hvOff: "Up to 30% off — cash on delivery", hvShop: "Shop now", hvOrder: "Order Now", hvNewOrder: "New order received", hvPaid: "bKash payment successful", hvDelivery: "Pathao delivery booked", hvSales: "Today's sales", hvJustNow: "Just now", hvStore: "Rongdhonu Fashion",
+    aiNav: "Menova AI", aiEyebrow: "MENOVA AI — FREE", aiH: "Try our Menova AI", aiS: "Ask anything — business ideas, Facebook captions, product descriptions, translation and code help. Free for everyone, with a shared public quota of 500 messages a day.",
+    aiCta: "Chat with Menova AI", aiQuota: "Public quota today", aiLeft: "left", aiShared: "Shared by everyone · resets at midnight",
+    aiQ: "Give me an online business idea on a small budget", aiA: "Start with one product people already buy every month, sell it through a Facebook page, and take orders with bKash and cash on delivery…" },
   bn: { home: "হোম", pricing: "প্যাকেজ", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
     stepsH: "অনলাইন স্টোর চালুর সহজ ধাপ", stepsS: "কোডিং জানা লাগবে না। কয়েক ধাপেই স্টোর তৈরি, কাস্টমাইজ ও বড় করুন।",
     guide: "সম্পূর্ণ সেটআপ গাইড দেখুন", builtH: "প্রতিটি ই-কমার্স ব্যবসার জন্য তৈরি", dashH: "আপনার স্টোর অ্যাডমিন। পুরো ব্যবসা এক জায়গায়।",
@@ -66,7 +69,10 @@ const T = {
     svStep: "ধাপ", svQuoteTitle: "ফ্রি কোট নিন", svQuoteSub: "আপনার প্রজেক্ট সম্পর্কে জানান — মাসিক ফি নেই।", svName: "আপনার নাম", svNameVal: "রহিম ফ্যাশন", svPackage: "প্যাকেজ", svPackageVal: "গ্রোথ প্যাকেজ", svQuoteBtn: "কোট নিন",
     svChecks: ["ডিজাইন নিশ্চিত হয়েছে", "পেমেন্ট গেটওয়ে সংযুক্ত", "ডেলিভারি সার্ভিস চালু", "দাম নিশ্চিত হয়েছে"],
     svProduct: "প্রিমিয়াম পাঞ্জাবি", svOrderOk: "অর্ডার নিশ্চিত হয়েছে", svAddCart: "কার্টে যোগ করুন",
-    hvSale: "ঈদ কালেকশন ২০২৬", hvOff: "৩০% পর্যন্ত ছাড় — ক্যাশ অন ডেলিভারি", hvShop: "কিনুন", hvOrder: "অর্ডার করুন", hvNewOrder: "নতুন অর্ডার এসেছে", hvPaid: "বিকাশ পেমেন্ট সফল", hvDelivery: "পাঠাও ডেলিভারি বুক হয়েছে", hvSales: "আজকের বিক্রি", hvJustNow: "এইমাত্র", hvStore: "রংধনু ফ্যাশন" },
+    hvSale: "ঈদ কালেকশন ২০২৬", hvOff: "৩০% পর্যন্ত ছাড় — ক্যাশ অন ডেলিভারি", hvShop: "কিনুন", hvOrder: "অর্ডার করুন", hvNewOrder: "নতুন অর্ডার এসেছে", hvPaid: "বিকাশ পেমেন্ট সফল", hvDelivery: "পাঠাও ডেলিভারি বুক হয়েছে", hvSales: "আজকের বিক্রি", hvJustNow: "এইমাত্র", hvStore: "রংধনু ফ্যাশন",
+    aiNav: "Menova AI", aiEyebrow: "MENOVA AI — ফ্রি", aiH: "আমাদের Menova AI ব্যবহার করে দেখুন", aiS: "যেকোনো কিছু জিজ্ঞাসা করুন — ব্যবসার আইডিয়া, ফেসবুক ক্যাপশন, প্রোডাক্টের বর্ণনা, অনুবাদ ও কোডের সাহায্য। সবার জন্য ফ্রি, প্রতিদিন মোট ৫০০ মেসেজের পাবলিক কোটা।",
+    aiCta: "Menova AI-এর সাথে চ্যাট করুন", aiQuota: "আজকের পাবলিক কোটা", aiLeft: "বাকি", aiShared: "সবাই মিলে ব্যবহার করে · মধ্যরাতে রিসেট হয়",
+    aiQ: "ছোট বাজেটে একটি অনলাইন ব্যবসার আইডিয়া দিন", aiA: "মানুষ প্রতি মাসে কেনে এমন একটি প্রোডাক্ট দিয়ে শুরু করুন, ফেসবুক পেজ থেকে বিক্রি করুন, বিকাশ ও ক্যাশ অন ডেলিভারিতে অর্ডার নিন…" },
 } as const;
 
 
@@ -81,6 +87,12 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   const [planPick, setPlanPick] = useState<Plan | null>(null);
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState("");
+  const [aiQuota, setAiQuota] = useState<{ limit: number; remaining: number } | null>(null);
+  useEffect(() => {
+    fetch("/api/ai/quota").then((r) => r.json()).then((q) => {
+      if (q && typeof q.remaining === "number") setAiQuota({ limit: q.limit ?? 500, remaining: q.remaining });
+    }).catch(() => {});
+  }, []);
   const t = T[lang];
   const accent = c.brand.accent || "#ea481d";
   const faqs = showAllFaq ? c.faqs : c.faqs.slice(0, 5);
@@ -105,7 +117,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
   }
 
   const nav = [
-    [t.home, "#top"], [t.pricing, "#packages"], [t.websites, "#features"], [t.landing, "#dashboard"], [t.custom, "#steps"], [t.about, "#about"],
+    [t.home, "#top"], [t.pricing, "#packages"], [t.websites, "#features"], [t.landing, "#dashboard"], [t.custom, "#steps"], [t.aiNav, "/ai"], [t.about, "#about"],
   ] as const;
 
   return (
@@ -317,6 +329,28 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <h3>{lang === "bn" ? v.titleBn : v.title}</h3><p>{lang === "bn" ? v.textBn : v.text}</p></article></Reveal>)}
         </div>
       </section>}
+
+
+      <section className="section aiPromoWrap" id="menova-ai">
+        <Reveal><div className="aiPromo">
+          <div className="aiPromoText">
+            <span className="eyebrow">{t.aiEyebrow}</span>
+            <h2>{t.aiH}</h2>
+            <p>{t.aiS}</p>
+            <div className="aiPromoActions">
+              <a className="btn btnAccent btnLg" href="/ai">{t.aiCta} →</a>
+              <span className="aiQuotaPill">⚡ {t.aiQuota}: <b>{aiQuota ? `${aiQuota.remaining}/${aiQuota.limit}` : "…/500"} {t.aiLeft}</b></span>
+            </div>
+            <p className="aiPromoNote">{t.aiShared}</p>
+          </div>
+          <div className="aiPromoChat" aria-hidden="true">
+            <div className="aiPromoChatHead">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/brand/icon.webp" alt="" width={28} height={28} /><b>Menova AI</b><span className="aiOnlineDot" /></div>
+            <div className="aiPromoUser">{t.aiQ}</div>
+            <div className="aiPromoAnswer">{t.aiA}</div>
+            <div className="aiPromoComposer"><span>{lang === "bn" ? "যেকোনো কিছু জিজ্ঞাসা করুন…" : "Ask anything…"}</span><i>↑</i></div>
+          </div>
+        </div></Reveal>
+      </section>
 
       <section className="section faqWrap" id="faq">
         <div className="faqLeft"><span className="eyebrow">{t.faqEyebrow}</span><h2>{t.faqH}</h2><p className="sub left">{t.faqS}</p>

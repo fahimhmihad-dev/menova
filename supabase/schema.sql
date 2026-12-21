@@ -237,3 +237,31 @@ create table if not exists public.admin_settings (
   created_at timestamptz default now(), updated_at timestamptz default now()
 );
 alter table public.admin_settings enable row level security;
+
+-- Menova AI (/ai) daily quota counter (service-role only; RLS locked,
+-- no policies). One row per Asia/Dhaka day; Google free tier ~500/day.
+-- Run this in Supabase SQL editor (or via Management API) before launch;
+-- the app fails gracefully to an in-memory estimate until it exists.
+create table if not exists public.ai_usage (
+  day date primary key,
+  used integer not null default 0,
+  updated_at timestamptz default now()
+);
+alter table public.ai_usage enable row level security;
+create or replace function public.increment_ai_usage(p_day date)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare v integer;
+begin
+  insert into public.ai_usage (day, used) values (p_day, 1)
+  on conflict (day) do update
+    set used = ai_usage.used + 1, updated_at = now()
+  returning used into v;
+  return v;
+end;
+$$;
+revoke execute on function public.increment_ai_usage(date) from public, anon, authenticated;
+grant execute on function public.increment_ai_usage(date) to service_role;

@@ -1,0 +1,144 @@
+import { NextResponse } from "next/server";
+import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
+import { getSupabase } from "@/lib/supabase";
+
+export const dynamic = "force-dynamic";
+
+/** Menova AI chat (/ai page).
+ *  Uses the same Google AI Studio free API key as the Support chatbot:
+ *  AI_API_KEY + AI_BASE_URL (Gemini OpenAI-compatible endpoint) +
+ *  AI_MODEL (gemini flash-lite). The key never reaches the browser.
+ *  Every successful request increments today's ai_usage counter so the
+ *  UI quota bar (500/day) stays live; at 0 remaining we stop calling
+ *  Google and reply with a friendly limit message instead. */
+
+interface HistoryItem { role: "user" | "assistant"; content: string }
+
+const SYSTEM_PROMPT = `You are Menova AI, the friendly AI assistant of Menova — Born To Build, a Bangladesh business that builds eCommerce websites, online stores, landing pages and custom websites for clients (project-based price confirmed after contact, no monthly subscription).
+
+Rules:
+- Answer in the user's language: Bangla script, Banglish (Roman Bangla), or English — mirror how they write.
+- Be helpful, clear and concise. Use markdown (headings, lists, code blocks) when it helps.
+- You can help with business ideas, Facebook page posts/captions, product descriptions, translation, writing, study, coding and everyday questions.
+- If asked about Menova's services or pricing: Menova builds the client's website with bKash/Nagad payment and Pathao/Steadfast delivery set up; packages exist but price is quoted after discussing the project — never quote a specific amount. Suggest contacting Menova at +8809678932287 or contact@menovabuilds.com, or menovabuilds.vercel.app.
+- Never ask for passwords, OTPs, card numbers or secret keys.
+- If you don't know something, say so honestly instead of inventing facts.`;
+
+export async function POST(req: Request) {
+  // Login gate (server-side): the public quota is shared, so only
+  // signed-in users may spend it. Client sends its Supabase session
+  // access token as `Authorization: Bearer <token>`; we verify it
+  // against Supabase Auth. Quota GET stays public for everyone.
+  const authHeader = req.headers.get("authorization") || "";
+  const token = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const sb = getSupabase();
+  let authed = false;
+  if (token && sb) {
+    try {
+      const { data, error } = await sb.auth.getUser(token);
+      authed = !error && Boolean(data?.user?.id);
+    } catch {
+      authed = false;
+    }
+  }
+  if (!authed) {
+    return NextResponse.json(
+      {
+        error: "login_required",
+        reply: "Please log in to chat with Menova AI. Sign up is free.",
+      },
+      { status: 401 },
+    );
+  }
+
+  const b = (await req.json().catch(() => ({}))) as {
+    message?: string;
+    history?: HistoryItem[];
+  };
+  const message = (b.message || "").toString().trim().slice(0, 4000);
+  if (!message) return NextResponse.json({ error: "Message required" }, { status: 400 });
+  const history = Array.isArray(b.history)
+    ? b.history
+        .filter((h) => h && (h.role === "user" || h.role === "assistant") && typeof h.content === "string")
+        .map((h) => ({ role: h.role, content: h.content.slice(0, 4000) }))
+        .slice(-12)
+    : [];
+
+  // Quota gate: don't burn a Google request we know will fail.
+  const before = await getAiQuota();
+  if (before.remaining <= 0) {
+    return NextResponse.json(
+      {
+        error: "quota_exhausted",
+        reply:
+          "Sorry! Today's Menova AI free quota (500 messages) is used up. Please try again tomorrow — the quota resets every day. For anything urgent, call Menova: +8809678932287",
+        quota: before,
+      },
+      { status: 429 },
+    );
+  }
+
+  const key = process.env.AI_API_KEY;
+  if (!key) {
+    return NextResponse.json(
+      {
+        error: "ai_not_configured",
+        reply:
+          "Menova AI is not set up yet. Please try again in a little while, or contact Menova: +8809678932287",
+        quota: before,
+      },
+      { status: 503 },
+    );
+  }
+  const base = (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, "");
+  const model = process.env.AI_MODEL || "gemini-3.5-flash-lite";
+
+  let reply: string | null = null;
+  let upstreamStatus = 0;
+  try {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.7,
+        max_tokens: 1500,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          ...history,
+          { role: "user", content: message },
+        ],
+      }),
+      signal: AbortSignal.timeout(60000),
+    });
+    upstreamStatus = res.status;
+    if (res.ok) {
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      reply = data.choices?.[0]?.message?.content?.trim() || null;
+    }
+  } catch {
+    reply = null;
+  }
+
+  if (!reply) {
+    // Google-side daily limit hit (429) or transient failure: don't
+    // increment our counter, tell the user plainly.
+    const quota = await getAiQuota();
+    return NextResponse.json(
+      {
+        error: upstreamStatus === 429 ? "quota_exhausted" : "ai_unavailable",
+        reply:
+          upstreamStatus === 429
+            ? "Sorry! Today's free AI quota is used up. Please try again tomorrow."
+            : "Sorry, Menova AI cannot reply right now. Please try again in a little while.",
+        quota,
+      },
+      { status: upstreamStatus === 429 ? 429 : 502 },
+    );
+  }
+
+  const quota = await incrementAiUsage();
+  return NextResponse.json({ reply, quota });
+}
