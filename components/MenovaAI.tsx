@@ -466,6 +466,31 @@ export default function MenovaAI() {
         i.onerror = reject;
         i.src = src;
       });
+      // Reject the upstream branded "Busy right now" placeholder card
+      // (HTTP 200 image): cream bands top + lower quarter. Never show it.
+      try {
+        const probe = document.createElement("canvas");
+        probe.width = 96; probe.height = 96;
+        const pctx = probe.getContext("2d", { willReadFrequently: true });
+        if (pctx) {
+          pctx.drawImage(img, 0, 0, 96, 96);
+          const px = pctx.getImageData(0, 0, 96, 96).data;
+          const rowFrac = (y: number) => {
+            let hit = 0;
+            for (let x = 0; x < 96; x++) {
+              const i = (y * 96 + x) * 4;
+              if (px[i] > 242 && px[i + 1] > 232 && px[i + 1] < 253 && px[i + 2] > 205 && px[i + 2] < 245 && px[i] - px[i + 2] > 10) hit++;
+            }
+            return hit / 96;
+          };
+          const hasBand = (y0: number, y1: number) => {
+            let run = 0;
+            for (let y = y0; y < y1; y++) { run = rowFrac(y) > 0.75 ? run + 1 : 0; if (run >= 4) return true; }
+            return false;
+          };
+          if (hasBand(0, 16) && hasBand(64, 96)) return null;
+        }
+      } catch { /* probe failed — fall through to normal crop */ }
       const croppedHeight = Math.max(1, Math.floor(img.naturalHeight * 0.925));
       const canvas = document.createElement("canvas");
       canvas.width = img.naturalWidth;

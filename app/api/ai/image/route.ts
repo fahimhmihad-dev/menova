@@ -19,6 +19,32 @@ async function cropWatermark(buf: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
+/** The free upstream sometimes returns HTTP 200 with a branded
+ *  "Busy right now" placeholder card instead of the generated image.
+ *  Signature: solid cream (#fef8e8) bands across the top and the
+ *  lower quarter (where its text/branding sits). A real generation
+ *  essentially never has both. Treat as failure, never show it. */
+async function isBusyPlaceholder(buf: Buffer): Promise<boolean> {
+  try {
+    const { data, info } = await sharp(buf).resize(96, 96, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const cream = (x: number, y: number) => {
+      const i = (y * info.width + x) * info.channels;
+      return data[i] > 242 && data[i + 1] > 232 && data[i + 1] < 253 && data[i + 2] > 205 && data[i + 2] < 245 && data[i] - data[i + 2] > 10;
+    };
+    const rowFrac = (y: number) => {
+      let hit = 0;
+      for (let x = 0; x < info.width; x++) if (cream(x, y)) hit++;
+      return hit / info.width;
+    };
+    const hasBand = (y0: number, y1: number) => {
+      let run = 0;
+      for (let y = y0; y < y1; y++) { run = rowFrac(y) > 0.75 ? run + 1 : 0; if (run >= 4) return true; }
+      return false;
+    };
+    return hasBand(0, 16) && hasBand(64, 96);
+  } catch { return false; }
+}
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -89,7 +115,7 @@ export async function POST(req: Request) {
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
   const pollUrl = (model: string) =>
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed()}&model=${model}&enhance=true&nologo=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const logFail = (provider: string, status: unknown, detail = "") =>
     console.error(`[menova-ai-image] ${provider} failed status=${status} ${detail}`.slice(0, 400));
 
@@ -117,7 +143,7 @@ export async function POST(req: Request) {
             headers: { "Content-Type": "application/json", "x-goog-api-key": aiKey },
             body: JSON.stringify({
               contents: [{ parts: [{ text: `Create an image: ${prompt}` }] }],
-              generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+              generationConfig: { responseModalities: ["IMAGE"] },
             }),
             signal: AbortSignal.timeout(35000),
           },
@@ -145,12 +171,15 @@ export async function POST(req: Request) {
     // 2) + 3) Free image service, flux then turbo. Its free tier allows
     //    ~1 image/45s per network and server egress IPs are shared, so a
     //    402 here is common — fall through fast instead of long retries.
-    for (const model of ["flux", "turbo"]) {
+    for (const model of ["", "flux", "turbo"]) {
       try {
         const res = await fetch(pollUrl(model), { signal: AbortSignal.timeout(20000) });
         if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
           const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) return success(buf, true);
+          if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
+            if (await isBusyPlaceholder(buf)) { logFail(`pollinations-${model}`, "busy-placeholder", `${buf.length}`); continue; }
+            return success(buf, true);
+          }
           logFail(`pollinations-${model}`, "oversize", `${buf.length}`);
         } else {
           logFail(`pollinations-${model}`, res.status, (await res.text().catch(() => "")).slice(0, 250));
@@ -160,6 +189,27 @@ export async function POST(req: Request) {
       }
     }
 
+    // 3b) Optional Hugging Face router fallback (needs HF_API_KEY;
+    //     anonymous access returns 401, verified). No watermark.
+    if (process.env.HF_API_KEY) {
+      try {
+        const res = await fetch("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.HF_API_KEY}` },
+          body: JSON.stringify({ inputs: prompt }),
+          signal: AbortSignal.timeout(45000),
+        });
+        if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 0 && !(await isBusyPlaceholder(buf))) {
+            const jpeg = await sharp(buf).jpeg({ quality: 90 }).toBuffer().catch(() => buf);
+            return success(jpeg, false);
+          }
+          logFail("hf-router", "bad-image", `${buf.length}`);
+        } else logFail("hf-router", res.status, (await res.text().catch(() => "")).slice(0, 200));
+      } catch (e) { logFail("hf-router", "exception", e instanceof Error ? e.message : String(e)); }
+    }
+
     // 4) Client direct fallback: the browser loads from the user's own
     //    network (separate free-limit bucket). Client validates the load,
     //    retries across both URLs, and canvas-crops the watermark strip.
@@ -167,8 +217,8 @@ export async function POST(req: Request) {
     //    via a follow-up call is complex; count once here as before.
     const quota = await incrementAiUsage();
     return NextResponse.json({
-      image: pollUrl("flux"),
-      fallbackUrls: [pollUrl("turbo"), pollUrl("flux")],
+      image: pollUrl(""),
+      fallbackUrls: [pollUrl("flux"), pollUrl("turbo"), pollUrl("")],
       cropped: false,
       quota,
     });
