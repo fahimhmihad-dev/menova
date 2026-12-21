@@ -748,9 +748,7 @@ export default function MenovaAI() {
           {messages.length === 0 && !busy && streaming === null ? (
             <div className="maiEmpty">
               <h1 className="maiGreeting">
-                <svg className="maiGreetingStar" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
-                  <path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7" />
-                </svg>
+                <img src="/brand/icon.webp" alt="" width={38} height={38} className="maiGreetingLogo" aria-hidden="true" />
                 <span>{greeting ?? " "}</span>
               </h1>
               <div className="maiSuggest">
