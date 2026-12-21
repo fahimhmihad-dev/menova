@@ -318,11 +318,14 @@ export default function MenovaAI() {
         i.src = dataUrl;
       });
       const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
-      if (scale >= 1 && dataUrl.length < 600_000) return dataUrl;
       const canvas = document.createElement("canvas");
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return dataUrl;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL("image/jpeg", 0.82);
     } catch {
       return dataUrl;
@@ -345,8 +348,9 @@ export default function MenovaAI() {
           r.onerror = () => reject(new Error("read failed"));
           r.readAsDataURL(file);
         });
-        setAttachment({ kind: "image", name: file.name, dataUrl });
-        saveToLibrary({ kind: "image", name: file.name, dataUrl: await shrinkImage(dataUrl) });
+        const shrunk = await shrinkImage(dataUrl);
+        setAttachment({ kind: "image", name: file.name, dataUrl: shrunk });
+        saveToLibrary({ kind: "image", name: file.name, dataUrl: shrunk });
       } else {
         const text = await file.text();
         setAttachment({ kind: "text", name: file.name, text: text.slice(0, 12000) });
@@ -442,7 +446,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = chats.find((c) => c.id === chatId);
-      history = cur?.messages || [];
+      history = (cur?.messages || []).map(({ image: _img, ...m }) => m);
       baseChats = chats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );

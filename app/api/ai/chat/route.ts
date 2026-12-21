@@ -141,37 +141,56 @@ export async function POST(req: Request) {
 
   let reply: string | null = null;
   let upstreamStatus = 0;
-  try {
-    const res = await fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.7,
-        max_tokens: 1500,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          ...history,
-          image
-            ? {
-                role: "user",
-                content: [
-                  { type: "text", text: message },
-                  { type: "image_url", image_url: { url: image } },
-                ],
-              }
-            : { role: "user", content: message },
-        ],
-      }),
-      signal: AbortSignal.timeout(60000),
-    });
-    upstreamStatus = res.status;
-    if (res.ok) {
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      reply = data.choices?.[0]?.message?.content?.trim() || null;
+  let imageRejected = false;
+  async function callModel(withImage: boolean): Promise<string | null> {
+    try {
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model,
+          temperature: 0.7,
+          max_tokens: 1500,
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            ...history,
+            withImage && image
+              ? {
+                  role: "user",
+                  content: [
+                    { type: "text", text: message },
+                    { type: "image_url", image_url: { url: image } },
+                  ],
+                }
+              : {
+                  role: "user",
+                  content: image && !withImage
+                    ? `${message}\n\n[Note: the user attached an image but it could not be processed. Briefly apologise that you could not view/edit the attached image right now, suggest re-uploading a smaller JPG/PNG, and still help with the text request as much as possible. Do not claim you saw the image.]`
+                    : message,
+                },
+          ],
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      upstreamStatus = res.status;
+      if (res.ok) {
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        return data.choices?.[0]?.message?.content?.trim() || null;
+      }
+      const errText = (await res.text().catch(() => "")).slice(0, 500);
+      console.error("[menova-ai] upstream error", { status: res.status, withImage, imageBytes: image.length, errText });
+      return null;
+    } catch (e) {
+      console.error("[menova-ai] upstream fetch failed", { withImage, imageBytes: image.length, error: String(e).slice(0, 300) });
+      return null;
     }
-  } catch {
-    reply = null;
+  }
+  reply = await callModel(Boolean(image));
+  if (!reply && image && upstreamStatus !== 429) {
+    // Image rejected (format/size/model): fall back to a text reply
+    // explaining, instead of a generic failure.
+    imageRejected = true;
+    reply = await callModel(false);
   }
 
   if (!reply) {
