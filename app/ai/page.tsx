@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import MenovaAI from "@/components/MenovaAI";
+import "katex/dist/katex.min.css";
 
 export const metadata: Metadata = {
   title: "Menova AI — Born To Build",

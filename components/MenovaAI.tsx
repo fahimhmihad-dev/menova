@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import katex from "katex";
 import ThemeToggle from "@/components/ThemeToggle";
 import PasswordInput from "@/components/PasswordInput";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
@@ -33,9 +34,28 @@ const SUGGESTIONS = [
 
 /* ---------- tiny safe markdown renderer (no innerHTML) ---------- */
 
+
+function MathTex({ tex, display }: { tex: string; display?: boolean }) {
+  let html = "";
+  try {
+    html = katex.renderToString(tex.trim(), { displayMode: Boolean(display), throwOnError: false, strict: false });
+  } catch {
+    return <code className="maiInlineCode">{tex}</code>;
+  }
+  return display
+    ? <div className="maiMathBlock" dangerouslySetInnerHTML={{ __html: html }} />
+    : <span className="maiMathInline" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function looksMath(t: string): boolean {
+  const c = t.trim();
+  if (!c || c.length > 400) return false;
+  return /\\[a-zA-Z]+|[_^{}]/.test(c) || /^[a-zA-Z](\s*[=+<>\-*/]\s*[^\s]+)?$/.test(c) || /\d\s*[=+<>]\s*\d/.test(c) || /[a-zA-Z]\s*[=+<>]\s*\d/.test(c);
+}
+
 function inline(text: string, keyBase: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+  const re = /(\$\$[^$]+\$\$|\\\([^)]+\\\)|\$[^$\n]+\$|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -43,7 +63,10 @@ function inline(text: string, keyBase: string): React.ReactNode[] {
     if (m.index > last) parts.push(text.slice(last, m.index));
     const tok = m[0];
     const k = `${keyBase}-${i++}`;
-    if (tok.startsWith("**")) parts.push(<strong key={k}>{tok.slice(2, -2)}</strong>);
+    if (tok.startsWith("$$") && tok.endsWith("$$")) parts.push(<MathTex key={k} tex={tok.slice(2, -2)} />);
+    else if (tok.startsWith("\\(")) parts.push(<MathTex key={k} tex={tok.slice(2, -2)} />);
+    else if (tok.startsWith("$") && tok.endsWith("$") && looksMath(tok.slice(1, -1))) parts.push(<MathTex key={k} tex={tok.slice(1, -1)} />);
+    else if (tok.startsWith("**")) parts.push(<strong key={k}>{tok.slice(2, -2)}</strong>);
     else if (tok.startsWith("`")) parts.push(<code key={k} className="maiInlineCode">{tok.slice(1, -1)}</code>);
     else {
       const mm = tok.match(/\[([^\]]+)\]\(([^)\s]+)\)/);
@@ -86,7 +109,20 @@ function Markdown({ text }: { text: string }) {
   let key = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (line.trim().startsWith("```")) {
+    if (line.trim().startsWith("$$") || line.trim().startsWith("\\[")) {
+      const closer = line.trim().startsWith("$$") ? "$$" : "\\]";
+      const first = line.trim().slice(2);
+      if (first.endsWith(closer) && first.length > 2) {
+        blocks.push(<MathTex key={key++} tex={first.slice(0, -2)} display />);
+        i++;
+      } else {
+        const buf: string[] = first ? [first] : [];
+        i++;
+        while (i < lines.length && !lines[i].includes(closer)) buf.push(lines[i++]);
+        if (i < lines.length) { const tail = lines[i].split(closer)[0]; if (tail.trim()) buf.push(tail); i++; }
+        blocks.push(<MathTex key={key++} tex={buf.join("\n")} display />);
+      }
+    } else if (line.trim().startsWith("```")) {
       const lang = line.trim().slice(3).trim();
       const buf: string[] = [];
       i++;
@@ -125,6 +161,7 @@ function Markdown({ text }: { text: string }) {
         i < lines.length &&
         lines[i].trim() &&
         !lines[i].trim().startsWith("```") &&
+        !lines[i].trim().startsWith("$$") &&
         !/^#{1,3}\s/.test(lines[i]) &&
         !/^\s*[-*]\s+/.test(lines[i]) &&
         !/^\s*\d+[.)]\s+/.test(lines[i])

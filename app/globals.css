@@ -1379,3 +1379,10 @@ html[data-theme="dark"] .maiLogout:hover{background:#1a3a56;color:#f2f8fc}
 }
 .maiModel .maiModelName{display:inline}
 .installAppAi{bottom:118px;z-index:75}
+
+/* KaTeX math in Menova AI chat */
+.maiMathBlock{margin:10px 0 16px;padding:14px 16px;overflow-x:auto;overflow-y:hidden;text-align:center;background:var(--surface-2,#f7f9fc);border:1px solid var(--line);border-radius:12px;color:var(--ink,inherit)}
+.maiMathBlock .katex{font-size:1.12em}
+.maiMathInline .katex{font-size:1.02em}
+html[data-theme="dark"] .maiMathBlock{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.12);color:#e8eef5}
+html[data-theme="dark"] .maiMathInline{color:#e8eef5}
