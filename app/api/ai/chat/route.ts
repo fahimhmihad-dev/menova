@@ -76,8 +76,20 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as {
     message?: string;
     history?: HistoryItem[];
+    image?: string;
   };
-  const message = (b.message || "").toString().trim().slice(0, 4000);
+  const message = (b.message || "").toString().trim().slice(0, 16000);
+  // Optional image attachment: base64 data URL (JPG/PNG/WebP, ~4 MB max).
+  const image = typeof b.image === "string" ? b.image : "";
+  const imageOk =
+    image === "" ||
+    (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image) && image.length <= 5_600_000);
+  if (!imageOk) {
+    return NextResponse.json(
+      { error: "bad_image", reply: "That image could not be accepted. Please use a JPG, PNG or WebP image under 4 MB." },
+      { status: 400 },
+    );
+  }
   if (!message) return NextResponse.json({ error: "Message required" }, { status: 400 });
   const history = Array.isArray(b.history)
     ? b.history
@@ -140,7 +152,15 @@ export async function POST(req: Request) {
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           ...history,
-          { role: "user", content: message },
+          image
+            ? {
+                role: "user",
+                content: [
+                  { type: "text", text: message },
+                  { type: "image_url", image_url: { url: image } },
+                ],
+              }
+            : { role: "user", content: message },
         ],
       }),
       signal: AbortSignal.timeout(60000),

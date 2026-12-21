@@ -12,15 +12,19 @@ import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
  *  message thread with markdown + code copy, rounded composer.
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
-interface Msg { role: "user" | "assistant"; content: string }
+interface Msg { role: "user" | "assistant"; content: string; image?: string }
+interface Attachment { kind: "image" | "text"; name: string; dataUrl?: string; text?: string }
 interface Chat { id: string; title: string; messages: Msg[]; updatedAt: number }
 interface Quota { limit: number; used: number; remaining: number; resetAt: string; tracked: boolean }
 interface AiUser { id: string; email: string; name: string }
 type AuthMode = "login" | "signup";
 
 const STORE_KEY = "menova-ai-chats";
+const LIBRARY_KEY = "menova-ai-library";
+interface LibraryItem extends Attachment { id: string; addedAt: number }
 
 const SUGGESTIONS = [
+  { icon: "🎨", title: "Create an image", sub: "Describe it and I will draw it for you", image: true },
   { icon: "💡", title: "Give me a business idea", sub: "Online business in Bangladesh on a small budget" },
   { icon: "📝", title: "Write a Facebook caption", sub: "A selling caption for my product" },
   { icon: "💻", title: "Explain this code", sub: "Any HTML, CSS or JavaScript problem" },
@@ -153,6 +157,14 @@ export default function MenovaAI() {
   const [authNotice, setAuthNotice] = useState("");
   const [limitOpen, setLimitOpen] = useState(false);
   const bot = useBotCheck(authMode === "signup");
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [attachError, setAttachError] = useState("");
+  const [imageMode, setImageMode] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [librarySearch, setLibrarySearch] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const limitShownRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -167,6 +179,13 @@ export default function MenovaAI() {
       if (raw) {
         const parsed = JSON.parse(raw) as Chat[];
         if (Array.isArray(parsed)) setChats(parsed.filter((c) => c && c.id && Array.isArray(c.messages)));
+      }
+    } catch { /* ignore */ }
+    try {
+      const rawLib = localStorage.getItem(LIBRARY_KEY);
+      if (rawLib) {
+        const parsed = JSON.parse(rawLib) as LibraryItem[];
+        if (Array.isArray(parsed)) setLibrary(parsed.filter((i) => i && i.id && i.name));
       }
     } catch { /* ignore */ }
     fetch("/api/ai/quota")
@@ -194,9 +213,23 @@ export default function MenovaAI() {
     if (!quotaOut) limitShownRef.current = false;
   }, [quotaOut]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "u") {
+        e.preventDefault();
+        if (user && !quotaOut) fileRef.current?.click();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [user, quotaOut]);
+
   const persist = useCallback((next: Chat[]) => {
     setChats(next);
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(next.slice(0, 50))); } catch { /* ignore */ }
+    try {
+      const slim = next.slice(0, 50).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, ...m }) => m) }));
+      localStorage.setItem(STORE_KEY, JSON.stringify(slim));
+    } catch { /* ignore */ }
   }, []);
 
   useEffect(() => {
@@ -261,15 +294,139 @@ export default function MenovaAI() {
     setUser(null);
   }
 
+  function saveToLibrary(att: Attachment) {
+    setLibrary((prev) => {
+      const item: LibraryItem = { ...att, id: `lib${Date.now().toString(36)}`, addedAt: Date.now() };
+      const next = [item, ...prev.filter((i) => i.name !== att.name)].slice(0, 24);
+      try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); } catch { /* storage full — keep in memory */ }
+      return next;
+    });
+  }
+  function deleteFromLibrary(id: string) {
+    setLibrary((prev) => {
+      const next = prev.filter((i) => i.id !== id);
+      try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }
+  async function shrinkImage(dataUrl: string): Promise<string> {
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = dataUrl;
+      });
+      const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      if (scale >= 1 && dataUrl.length < 600_000) return dataUrl;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.82);
+    } catch {
+      return dataUrl;
+    }
+  }
+
+  async function onFileChosen(file: File | undefined) {
+    setAttachError("");
+    if (!file) return;
+    const isImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+    const isText = /\.(txt|md)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown";
+    if (!isImage && !isText) { setAttachError("Only JPG, PNG, WebP images and .txt / .md files are supported."); return; }
+    if (isImage && file.size > 4 * 1024 * 1024) { setAttachError("Image is too large. Please choose an image under 4 MB."); return; }
+    if (isText && file.size > 512 * 1024) { setAttachError("Text file is too large. Please choose a file under 512 KB."); return; }
+    try {
+      if (isImage) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result));
+          r.onerror = () => reject(new Error("read failed"));
+          r.readAsDataURL(file);
+        });
+        setAttachment({ kind: "image", name: file.name, dataUrl });
+        saveToLibrary({ kind: "image", name: file.name, dataUrl: await shrinkImage(dataUrl) });
+      } else {
+        const text = await file.text();
+        setAttachment({ kind: "text", name: file.name, text: text.slice(0, 12000) });
+        saveToLibrary({ kind: "text", name: file.name, text: text.slice(0, 12000) });
+      }
+      taRef.current?.focus();
+    } catch {
+      setAttachError("Could not read that file. Please try another one.");
+    }
+  }
+
+  async function generateImage(prompt: string) {
+    const userMsg: Msg = { role: "user", content: `🎨 Create an image: ${prompt}` };
+    let chatId = activeId;
+    let baseChats = chats;
+    if (!chatId) {
+      chatId = `c${Date.now().toString(36)}`;
+      baseChats = [{ id: chatId, title: `Image: ${prompt.slice(0, 40)}`, messages: [userMsg], updatedAt: Date.now() }, ...chats];
+      setActiveId(chatId);
+    } else {
+      baseChats = chats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c));
+    }
+    persist(baseChats);
+    setBusy(true);
+    let assistant: Msg = { role: "assistant", content: "Sorry, I could not create that image right now. Please try again in a little while." };
+    try {
+      const sb = getBrowserSupabase();
+      const { data: sessionData } = sb
+        ? await sb.auth.getSession().catch(() => ({ data: { session: null } }))
+        : { data: { session: null } };
+      const accessToken = sessionData.session?.access_token;
+      const res = await fetch("/api/ai/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+        body: JSON.stringify({ prompt }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { image?: string; reply?: string; quota?: Quota; error?: string };
+      if (data.quota) setQuota(data.quota);
+      if (res.status === 401 || data.error === "login_required") {
+        setBusy(false); setUser(null); persist(chats); setActiveId(activeId); openAuth("login"); return;
+      }
+      if (data.error === "quota_exhausted") {
+        setBusy(false); limitShownRef.current = true; setLimitOpen(true); persist(chats); setActiveId(activeId); return;
+      }
+      if (data.image) {
+        assistant = { role: "assistant", content: "Here is your image 🎨", image: data.image };
+      } else if (data.reply) {
+        assistant = { role: "assistant", content: data.reply };
+      }
+    } catch {
+      /* keep fallback message */
+    }
+    setBusy(false);
+    persist(baseChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, assistant], updatedAt: Date.now() } : c)));
+  }
+
   async function send(textRaw?: string) {
-    const text = (textRaw ?? input).trim();
+    const typed = (textRaw ?? input).trim();
     if (quotaOut) { setLimitOpen(true); return; }
     if (requireLogin()) return;
-    if (!text || busy) return;
+    const att = textRaw === undefined ? attachment : null;
+    if ((!typed && !att) || busy) return;
+    if (imageMode && textRaw === undefined) {
+      if (!typed || busy) return;
+      setInput("");
+      setImageMode(false);
+      await generateImage(typed);
+      return;
+    }
+    const text = typed || (att?.kind === "image" ? "Please describe this image." : "Please read this file and summarize it.");
     setInput("");
+    setAttachment(null);
+    setAttachError("");
     if (taRef.current) taRef.current.style.height = "auto";
 
-    const userMsg: Msg = { role: "user", content: text };
+    const userMsg: Msg = {
+      role: "user",
+      content: att ? `${text}\n[Attached: ${att.name}]` : text,
+      ...(att?.kind === "image" && att.dataUrl ? { image: att.dataUrl } : {}),
+    };
     let chatId = activeId;
     let baseChats = chats;
     let history: Msg[] = [];
@@ -307,7 +464,11 @@ export default function MenovaAI() {
           "Content-Type": "application/json",
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
-        body: JSON.stringify({ message: text, history }),
+        body: JSON.stringify({
+          message: att?.kind === "text" ? `${text}\n\n--- Attached file: ${att.name} ---\n${att.text || ""}` : text,
+          history,
+          ...(att?.kind === "image" && att.dataUrl ? { image: att.dataUrl } : {}),
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
@@ -482,7 +643,15 @@ export default function MenovaAI() {
               <p>How can I help you today? Ask me anything.</p>
               <div className="maiSuggest">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s.title} type="button" onClick={() => send(`${s.title} — ${s.sub}`)}>
+                  <button key={s.title} type="button" onClick={() => {
+                    if ("image" in s && s.image) {
+                      if (quotaOut) { setLimitOpen(true); return; }
+                      if (requireLogin()) return;
+                      setImageMode(true);
+                      setInput("");
+                      taRef.current?.focus();
+                    } else send(`${s.title} — ${s.sub}`);
+                  }}>
                     <span className="maiSuggestIcon">{s.icon}</span>
                     <span className="maiSuggestText"><b>{s.title}</b><small>{s.sub}</small></span>
                   </button>
@@ -494,13 +663,25 @@ export default function MenovaAI() {
               {messages.map((m, i) =>
                 m.role === "user" ? (
                   <div key={i} className="maiRow user">
-                    <div className="maiBubble">{m.content}</div>
+                    <div className="maiBubble">
+                      {m.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={m.image} alt="Attached image" className="maiBubbleImg" />}
+                      {m.content}
+                    </div>
                   </div>
                 ) : (
                   <div key={i} className="maiRow assistant">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/brand/icon.webp" alt="Menova AI" width={30} height={30} className="maiAvatar" />
-                    <div className="maiAnswer"><Markdown text={m.content} /></div>
+                    <div className="maiAnswer">
+                      <Markdown text={m.content} />
+                      {m.image && (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={m.image} alt="Image created by Menova AI" className="maiGenImg" />
+                          <a className="maiDownload" href={m.image} download="menova-ai-image.jpg">⬇ Download image</a>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ),
               )}
@@ -528,8 +709,44 @@ export default function MenovaAI() {
               Today's public quota (500 shared messages) is used up. It resets at midnight — please come back then.
             </p>
           )}
+          {imageMode && (
+            <div className="maiAttachPreview maiImageModeChip">
+              <span className="maiAttachName">🎨 Create image mode — describe it, then send</span>
+              <button type="button" aria-label="Turn off image mode" onClick={() => setImageMode(false)}>✕</button>
+            </div>
+          )}
+          {attachment && (
+            <div className="maiAttachPreview">
+              {attachment.kind === "image" && attachment.dataUrl
+                ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={attachment.dataUrl} alt="" className="maiAttachThumb" />
+                : <span className="maiAttachFileIcon" aria-hidden="true">TXT</span>}
+              <span className="maiAttachName">{attachment.name}</span>
+              <button type="button" aria-label="Remove attachment" onClick={() => setAttachment(null)}>✕</button>
+            </div>
+          )}
+          {attachError && <p className="maiAttachError" role="alert">{attachError}</p>}
+          {plusOpen && (
+            <>
+              <button type="button" className="maiPlusBackdrop" aria-label="Close menu" onClick={() => setPlusOpen(false)} />
+              <div className="maiPlusMenu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); fileRef.current?.click(); }}>
+                  <span className="maiPlusIcon">📎</span>
+                  <span><b>Add photos &amp; files</b><small>Upload from computer (Ctrl+U)</small></span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setLibrarySearch(""); setLibraryOpen(true); }}>
+                  <span className="maiPlusIcon">🗂️</span>
+                  <span><b>Add from library</b><small>Browse and search your files</small></span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setImageMode(true); taRef.current?.focus(); }}>
+                  <span className="maiPlusIcon">🎨</span>
+                  <span><b>Create image</b><small>Visualize anything</small></span>
+                </button>
+              </div>
+            </>
+          )}
           <div className="maiComposer" onClick={() => { if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); }}>
-            <button type="button" className="maiAttach" disabled title="Attachments coming soon" aria-label="Add attachment (coming soon)">
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,.txt,.md,text/plain,text/markdown" hidden onChange={(e) => { onFileChosen(e.target.files?.[0]); e.target.value = ""; }} />
+            <button type="button" className="maiAttach" title="Add photos, files or create an image" aria-label="Add attachment" aria-haspopup="menu" aria-expanded={plusOpen} onClick={(e) => { e.stopPropagation(); if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); else setPlusOpen(!plusOpen); }}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
               </svg>
@@ -538,7 +755,7 @@ export default function MenovaAI() {
               ref={taRef}
               value={input}
               rows={1}
-              placeholder={quotaOut ? "Public quota used up — resets at midnight" : user ? "Ask anything…" : "Log in to ask anything…"}
+              placeholder={quotaOut ? "Public quota used up — resets at midnight" : !user ? "Log in to ask anything…" : imageMode ? "Describe the image you want…" : "Ask anything…"}
               onChange={(e) => {
                 setInput(e.target.value);
                 e.target.style.height = "auto";
@@ -551,16 +768,23 @@ export default function MenovaAI() {
                 }
               }}
             />
-            <button type="button" className="maiAttach" disabled title="Voice input coming soon" aria-label="Voice input (coming soon)">
+            <button
+              type="button"
+              className={`maiAttach${imageMode ? " maiAttachOn" : ""}`}
+              title={imageMode ? "Image mode on — describe your image" : "Create an image"}
+              aria-label="Create an image"
+              aria-pressed={imageMode}
+              onClick={(e) => { e.stopPropagation(); if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); else { setImageMode(!imageMode); taRef.current?.focus(); } }}
+            >
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" />
+                <rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="9" cy="9" r="2" /><path d="m21 15-4.5-4.5L6 21" />
               </svg>
             </button>
             <button
               type="button"
               className="maiSend"
               aria-label="Send message"
-              disabled={busy || (!input.trim() && !quotaOut)}
+              disabled={busy || (!input.trim() && !attachment && !quotaOut)}
               onClick={() => send()}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -575,6 +799,35 @@ export default function MenovaAI() {
         </div>
       </main>
     
+      {libraryOpen && (
+        <div className="maiAuthOverlay" role="dialog" aria-modal="true" aria-label="Your library" onClick={() => setLibraryOpen(false)}>
+          <div className="maiLibraryCard" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="maiAuthClose" aria-label="Close" onClick={() => setLibraryOpen(false)}>✕</button>
+            <h2>Your library</h2>
+            <p className="maiAuthSub">Files you attached before in this browser.</p>
+            <input className="maiLibrarySearch" value={librarySearch} onChange={(e) => setLibrarySearch(e.target.value)} placeholder="Search your files…" aria-label="Search your files" />
+            {library.filter((i) => i.name.toLowerCase().includes(librarySearch.trim().toLowerCase())).length === 0 ? (
+              <p className="maiLibraryEmpty">{library.length === 0 ? "No files yet. Attach a photo or file and it will appear here." : "No files match your search."}</p>
+            ) : (
+              <div className="maiLibraryGrid">
+                {library
+                  .filter((i) => i.name.toLowerCase().includes(librarySearch.trim().toLowerCase()))
+                  .map((item) => (
+                    <div key={item.id} className="maiLibraryItem">
+                      <button type="button" className="maiLibraryPick" onClick={() => { setAttachment({ kind: item.kind, name: item.name, dataUrl: item.dataUrl, text: item.text }); setLibraryOpen(false); taRef.current?.focus(); }}>
+                        {item.kind === "image" && item.dataUrl
+                          ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={item.dataUrl} alt="" />
+                          : <span className="maiAttachFileIcon">TXT</span>}
+                        <span>{item.name}</span>
+                      </button>
+                      <button type="button" className="maiLibraryDelete" aria-label={`Remove ${item.name} from library`} onClick={() => deleteFromLibrary(item.id)}>✕</button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {limitOpen && (
         <div className="maiAuthOverlay" role="alertdialog" aria-modal="true" aria-label="Daily Public Free Limit Ended" onClick={() => setLimitOpen(false)}>
           <div className="maiAuthCard maiLimitCard" onClick={(e) => e.stopPropagation()}>
