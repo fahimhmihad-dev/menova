@@ -265,3 +265,4 @@ end;
 $$;
 revoke execute on function public.increment_ai_usage(date) from public, anon, authenticated;
 grant execute on function public.increment_ai_usage(date) to service_role;
+

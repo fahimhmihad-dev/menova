@@ -29,6 +29,18 @@ Rules:
 - Never ask for passwords, OTPs, card numbers or secret keys.
 - If you don't know something, say so honestly instead of inventing facts.`;
 
+// Per-user rate limit: at most 1 request per 2 seconds (in-memory,
+// per server instance — enough to slow scripted abuse).
+const rateStore = globalThis as unknown as { __menovaAiRate?: Map<string, number> };
+function rateLimited(userId: string): boolean {
+  if (!rateStore.__menovaAiRate) rateStore.__menovaAiRate = new Map();
+  const now = Date.now();
+  const last = rateStore.__menovaAiRate.get(userId) ?? 0;
+  if (now - last < 2000) return true;
+  rateStore.__menovaAiRate.set(userId, now);
+  return false;
+}
+
 export async function POST(req: Request) {
   // Login gate (server-side): the public quota is shared, so only
   // signed-in users may spend it. Client sends its Supabase session
@@ -39,15 +51,16 @@ export async function POST(req: Request) {
     ? authHeader.slice(7).trim()
     : "";
   const sb = getSupabase();
-  let authed = false;
+  let userId = "";
   if (token && sb) {
     try {
       const { data, error } = await sb.auth.getUser(token);
-      authed = !error && Boolean(data?.user?.id);
+      if (!error && data?.user?.id) userId = data.user.id;
     } catch {
-      authed = false;
+      userId = "";
     }
   }
+  const authed = Boolean(userId);
   if (!authed) {
     return NextResponse.json(
       {
@@ -70,6 +83,18 @@ export async function POST(req: Request) {
         .map((h) => ({ role: h.role, content: h.content.slice(0, 4000) }))
         .slice(-12)
     : [];
+
+  // Bot protection: basic anti-spam rate limit only. No per-user
+  // quota cap — the public 500/day quota is shared by everyone.
+  if (rateLimited(userId)) {
+    return NextResponse.json(
+      {
+        error: "rate_limited",
+        reply: "You are sending messages too fast. Please wait a couple of seconds and try again.",
+      },
+      { status: 429 },
+    );
+  }
 
   // Quota gate: don't burn a Google request we know will fail.
   const before = await getAiQuota();

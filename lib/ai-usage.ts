@@ -113,3 +113,4 @@ export async function incrementAiUsage(): Promise<AiQuota> {
   store.set(day, next);
   return toQuota(day, next, false);
 }
+

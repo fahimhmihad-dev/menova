@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "@/components/ThemeToggle";
 import PasswordInput from "@/components/PasswordInput";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
+import { useBotCheck } from "@/components/BotCheck";
+import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
 
 /** Menova AI (/ai) — ChatGPT-style chat interface in Menova branding.
  *  Sidebar (new chat, localStorage history, live daily quota widget),
@@ -150,6 +152,7 @@ export default function MenovaAI() {
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [limitOpen, setLimitOpen] = useState(false);
+  const bot = useBotCheck(authMode === "signup");
   const limitShownRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -225,6 +228,11 @@ export default function MenovaAI() {
     e.preventDefault();
     if (!authMode) return;
     setAuthError(""); setAuthNotice("");
+    if (authMode === "signup") {
+      if (isDisposableEmail(authEmail)) { setAuthError(DISPOSABLE_EMAIL_ERROR); return; }
+      const botError = bot.validate();
+      if (botError) { setAuthError(botError); return; }
+    }
     const sb = getBrowserSupabase();
     if (!sb) { setAuthError("Login is not set up yet. Please contact Menova support."); return; }
     setAuthBusy(true);
@@ -315,7 +323,7 @@ export default function MenovaAI() {
         openAuth("login");
         return;
       }
-      if (res.status === 429 || data.error === "quota_exhausted") {
+      if (data.error === "quota_exhausted") {
         setBusy(false);
         limitShownRef.current = true;
         setLimitOpen(true);
@@ -594,6 +602,7 @@ export default function MenovaAI() {
               )}
               <label>Email address<input required type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
               <label>Password<PasswordInput required minLength={6} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="At least 6 characters" autoComplete={authMode === "signup" ? "new-password" : "current-password"} /></label>
+              {authMode === "signup" && bot.field}
               {authError && <p className="maiAuthError" role="alert">{authError}</p>}
               {authNotice && <p className="maiAuthNotice" role="status">{authNotice}</p>}
               <button type="submit" className="maiAuthContinue" disabled={authBusy}>{authBusy ? "Please wait…" : "Continue"}</button>

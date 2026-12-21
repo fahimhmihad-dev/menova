@@ -4,6 +4,8 @@ import { BrandSpinner } from "./BrandLoader";
 import PasswordInput from "./PasswordInput";
 import ThemeToggle from "./ThemeToggle";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
+import { useBotCheck } from "./BotCheck";
+import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
 
 export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [name, setName] = useState("");
@@ -14,6 +16,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const bot = useBotCheck(mode === "signup");
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -28,6 +31,11 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(""); setNotice("");
+    if (mode === "signup") {
+      if (isDisposableEmail(email)) { setError(DISPOSABLE_EMAIL_ERROR); return; }
+      const botError = bot.validate();
+      if (botError) { setError(botError); return; }
+    }
     const sb = getBrowserSupabase();
     if (!sb) { setError("Login is not set up yet. Please contact Menova support."); return; }
     setBusy(true);
@@ -48,7 +56,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           await ensureProfileStore(sb, data.session.user.id, name, storeName, email);
           window.location.href = "/dashboard";
         } else {
-          setNotice("Account created! Please check your email and click the confirmation link, then log in. (Email na pele spam folder check korun.)");
+          setNotice("Account created! Please check your email and click the confirmation link, then log in. If you do not see it, check your spam folder.");
         }
       }
     } catch (err) {
@@ -82,6 +90,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           </>}
           <label>Email<input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></label>
           <label>Password<PasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" autoComplete={isSignup ? "new-password" : "current-password"} /></label>
+          {isSignup && bot.field}
           {error && <p className="authError" role="alert">{error}</p>}
           {notice && <p className="authNotice" role="status">{notice}</p>}
           <button className="btn btnAccent btnLg" disabled={busy} style={{ width: "100%" }}>
