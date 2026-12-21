@@ -332,6 +332,31 @@ export default function MenovaAI() {
     }
   }
 
+  /** Crop the bottom ~7.5% strip (provider watermark) from a generated
+   *  image. Used when the server could not crop (direct-URL fallback);
+   *  the result is a data URL so display and download are both clean. */
+  async function cropGeneratedImage(src: string): Promise<string> {
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const i = new Image();
+        if (!src.startsWith("data:")) i.crossOrigin = "anonymous";
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = src;
+      });
+      const croppedHeight = Math.max(1, Math.floor(img.naturalHeight * 0.925));
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = croppedHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return src;
+      ctx.drawImage(img, 0, 0, img.naturalWidth, croppedHeight, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    } catch {
+      return src;
+    }
+  }
+
   async function onFileChosen(file: File | undefined) {
     setAttachError("");
     if (!file) return;
@@ -387,7 +412,7 @@ export default function MenovaAI() {
         headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
         body: JSON.stringify({ prompt }),
       });
-      const data = (await res.json().catch(() => ({}))) as { image?: string; reply?: string; quota?: Quota; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { image?: string; cropped?: boolean; reply?: string; quota?: Quota; error?: string };
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false); setUser(null); persist(chats); setActiveId(activeId); openAuth("login"); return;
@@ -396,7 +421,8 @@ export default function MenovaAI() {
         setBusy(false); limitShownRef.current = true; setLimitOpen(true); persist(chats); setActiveId(activeId); return;
       }
       if (data.image) {
-        assistant = { role: "assistant", content: "Here is your image 🎨", image: data.image };
+        const cleanImage = data.cropped ? data.image : await cropGeneratedImage(data.image);
+        assistant = { role: "assistant", content: "Here is your image 🎨", image: cleanImage };
       } else if (data.reply) {
         assistant = { role: "assistant", content: data.reply };
       }

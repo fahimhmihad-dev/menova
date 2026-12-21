@@ -1,6 +1,23 @@
 import { NextResponse } from "next/server";
+import sharp from "sharp";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
+
+/** The upstream free tier stamps a small provider watermark in the
+ *  bottom-right corner even with nologo=true. Crop the bottom strip
+ *  (~7.5% of height) so no provider name ever reaches the user,
+ *  in the displayed image or the download. */
+async function cropWatermark(buf: Buffer): Promise<Buffer> {
+  const meta = await sharp(buf).metadata();
+  const width = meta.width ?? 0;
+  const height = meta.height ?? 0;
+  if (!width || !height) return buf;
+  const croppedHeight = Math.max(1, Math.floor(height * 0.925));
+  return sharp(buf)
+    .extract({ left: 0, top: 0, width, height: croppedHeight })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+}
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -79,12 +96,20 @@ export async function POST(req: Request) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await fetch(url, { signal: AbortSignal.timeout(45000) }).catch(() => null);
       if (res?.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
-        const type = res.headers.get("content-type") || "image/jpeg";
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
+          let cropped: Buffer = buf;
+          let wasCropped = false;
+          try {
+            cropped = await cropWatermark(buf);
+            wasCropped = true;
+          } catch {
+            // Client canvas-crops as a fallback when cropped=false.
+          }
           const quota = await incrementAiUsage();
           return NextResponse.json({
-            image: `data:${type.split(";")[0]};base64,${buf.toString("base64")}`,
+            image: `data:image/jpeg;base64,${cropped.toString("base64")}`,
+            cropped: wasCropped,
             quota,
           });
         }
@@ -93,7 +118,9 @@ export async function POST(req: Request) {
       if (attempt === 0) await new Promise((r) => setTimeout(r, 9000));
       else {
         const quota = await incrementAiUsage();
-        return NextResponse.json({ image: url, quota });
+        // Browser loads this directly (upstream sends CORS *); the client
+        // canvas-crops the bottom watermark strip before display/download.
+        return NextResponse.json({ image: url, cropped: false, quota });
       }
     }
     throw new Error("upstream unavailable");
