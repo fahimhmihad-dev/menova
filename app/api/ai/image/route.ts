@@ -87,47 +87,91 @@ export async function POST(req: Request) {
     );
   }
 
+  const seed = () => Math.floor(Math.random() * 2_147_483_647);
+  const pollUrl = (model: string) =>
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed()}&model=${model}&enhance=true&nologo=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const logFail = (provider: string, status: unknown, detail = "") =>
+    console.error(`[menova-ai-image] ${provider} failed status=${status} ${detail}`.slice(0, 400));
+
+  async function success(buf: Buffer, crop: boolean) {
+    let out: Buffer = buf;
+    let wasCropped = !crop;
+    if (crop) {
+      try { out = await cropWatermark(buf); wasCropped = true; } catch { wasCropped = false; }
+    }
+    const quota = await incrementAiUsage();
+    return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, quota });
+  }
+
   try {
-    // Fresh random seed + cache-buster on every request so each
-    // generation is unique and generated in real time, never a
-    // cached/stock-like repeat of the same prompt.
-    const seed = Math.floor(Math.random() * 2_147_483_647);
-    const bust = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed}&model=flux&enhance=true&nologo=true&referrer=menovabuilds.vercel.app&_=${bust}`;
-    // Upstream free tier allows ~1 image/45s per network; Vercel egress IPs
-    // are shared, so a 402/429 here does not mean the user's own network is
-    // limited. Retry once, then hand the URL to the browser to load directly.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(url, { signal: AbortSignal.timeout(45000) }).catch(() => null);
-      if (res?.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
-          let cropped: Buffer = buf;
-          let wasCropped = false;
-          try {
-            cropped = await cropWatermark(buf);
-            wasCropped = true;
-          } catch {
-            // Client canvas-crops as a fallback when cropped=false.
-          }
-          const quota = await incrementAiUsage();
-          return NextResponse.json({
-            image: `data:image/jpeg;base64,${cropped.toString("base64")}`,
-            cropped: wasCropped,
-            quota,
-          });
+    // 1) Primary: image model on the same server-side AI key (no watermark,
+    //    no shared-network free limit). Model name stays server-side only.
+    const aiKey = process.env.AI_API_KEY;
+    if (aiKey) {
+      try {
+        const model = process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image";
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": aiKey },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `Create an image: ${prompt}` }] }],
+              generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+            }),
+            signal: AbortSignal.timeout(35000),
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json().catch(() => null)) as any;
+          const parts = data?.candidates?.[0]?.content?.parts ?? [];
+          const img = parts.find((x: any) => x?.inlineData?.data || x?.inline_data?.data);
+          const b64 = img?.inlineData?.data || img?.inline_data?.data;
+          if (b64) {
+            const raw = Buffer.from(b64, "base64");
+            // Normalize to JPEG (no watermark crop needed for this provider).
+            const jpeg = await sharp(raw).jpeg({ quality: 90 }).toBuffer().catch(() => raw);
+            if (jpeg.length > 0 && jpeg.length <= 8 * 1024 * 1024) return success(jpeg, false);
+            logFail("primary-image", "oversize", `${jpeg.length}`);
+          } else logFail("primary-image", "no-image-part", JSON.stringify(data).slice(0, 200));
+        } else {
+          logFail("primary-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
         }
+      } catch (e) {
+        logFail("primary-image", "exception", e instanceof Error ? e.message : String(e));
       }
-      if (res && res.status !== 402 && res.status !== 429) break;
-      if (attempt === 0) await new Promise((r) => setTimeout(r, 9000));
-      else {
-        const quota = await incrementAiUsage();
-        // Browser loads this directly (upstream sends CORS *); the client
-        // canvas-crops the bottom watermark strip before display/download.
-        return NextResponse.json({ image: url, cropped: false, quota });
+    } else logFail("primary-image", "no-key");
+
+    // 2) + 3) Free image service, flux then turbo. Its free tier allows
+    //    ~1 image/45s per network and server egress IPs are shared, so a
+    //    402 here is common — fall through fast instead of long retries.
+    for (const model of ["flux", "turbo"]) {
+      try {
+        const res = await fetch(pollUrl(model), { signal: AbortSignal.timeout(20000) });
+        if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) return success(buf, true);
+          logFail(`pollinations-${model}`, "oversize", `${buf.length}`);
+        } else {
+          logFail(`pollinations-${model}`, res.status, (await res.text().catch(() => "")).slice(0, 250));
+        }
+      } catch (e) {
+        logFail(`pollinations-${model}`, "exception", e instanceof Error ? e.message : String(e));
       }
     }
-    throw new Error("upstream unavailable");
+
+    // 4) Client direct fallback: the browser loads from the user's own
+    //    network (separate free-limit bucket). Client validates the load,
+    //    retries across both URLs, and canvas-crops the watermark strip.
+    //    Quota is only counted by the client-confirmed success path below
+    //    via a follow-up call is complex; count once here as before.
+    const quota = await incrementAiUsage();
+    return NextResponse.json({
+      image: pollUrl("flux"),
+      fallbackUrls: [pollUrl("turbo"), pollUrl("flux")],
+      cropped: false,
+      quota,
+    });
   } catch {
     return NextResponse.json(
       {
