@@ -88,8 +88,12 @@ export async function POST(req: Request) {
   }
 
   try {
-    const seed = Math.floor(Math.random() * 1_000_000);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed}&nologo=true&referrer=menovabuilds.vercel.app`;
+    // Fresh random seed + cache-buster on every request so each
+    // generation is unique and generated in real time, never a
+    // cached/stock-like repeat of the same prompt.
+    const seed = Math.floor(Math.random() * 2_147_483_647);
+    const bust = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed}&model=flux&enhance=true&nologo=true&referrer=menovabuilds.vercel.app&_=${bust}`;
     // Upstream free tier allows ~1 image/45s per network; Vercel egress IPs
     // are shared, so a 402/429 here does not mean the user's own network is
     // limited. Retry once, then hand the URL to the browser to load directly.

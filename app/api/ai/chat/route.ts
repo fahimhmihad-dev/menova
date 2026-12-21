@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
+import { needsWebGrounding, searchWeb, groundingContext, dhakaToday } from "@/lib/web-grounding";
 
 export const dynamic = "force-dynamic";
 
@@ -139,6 +140,18 @@ export async function POST(req: Request) {
   const base = (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, "");
   const model = process.env.AI_MODEL || "gemini-3.5-flash-lite";
 
+  // Live web grounding for date-sensitive questions (current PM,
+  // news, prices, weather...) so answers don't go stale.
+  let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.`;
+  if (!image && needsWebGrounding(message)) {
+    try {
+      const results = await searchWeb(message);
+      systemPrompt += groundingContext(results);
+    } catch {
+      systemPrompt += groundingContext([]);
+    }
+  }
+
   let reply: string | null = null;
   let upstreamStatus = 0;
   let imageRejected = false;
@@ -152,7 +165,7 @@ export async function POST(req: Request) {
           temperature: 0.7,
           max_tokens: 1500,
           messages: [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: systemPrompt },
             ...history,
             withImage && image
               ? {
