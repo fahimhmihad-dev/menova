@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /** Menova AI daily quota tracking.
- *  Google AI Studio free tier for Gemini Flash-Lite is ~500 requests/day.
+ *  The free daily allowance is 500 requests/day.
  *  We count every successful Menova AI request in Supabase
  *  (public.ai_usage, one row per day) so the UI can show a live
  *  "Ajker quota: X/500 baki" bar. This is OUR tracked estimate — Google's
