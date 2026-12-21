@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
-import { needsWebGrounding, searchWeb, groundingContext, dhakaToday } from "@/lib/web-grounding";
+import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday } from "@/lib/web-grounding";
 
 export const dynamic = "force-dynamic";
 
@@ -145,8 +145,8 @@ export async function POST(req: Request) {
   let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.`;
   if (!image && needsWebGrounding(message)) {
     try {
-      const results = await searchWeb(message);
-      systemPrompt += groundingContext(results);
+      const [results, facts] = await Promise.all([searchWeb(message), liveFacts(message)]);
+      systemPrompt += groundingContext(results, facts);
     } catch {
       systemPrompt += groundingContext([]);
     }
@@ -224,5 +224,5 @@ export async function POST(req: Request) {
   }
 
   const quota = await incrementAiUsage();
-  return NextResponse.json({ reply, quota });
+  return NextResponse.json({ reply: cleanGroundedReply(reply), quota });
 }
