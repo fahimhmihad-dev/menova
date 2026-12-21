@@ -1386,3 +1386,121 @@ html[data-theme="dark"] .maiLogout:hover{background:#1a3a56;color:#f2f8fc}
 .maiMathInline .katex{font-size:1.02em}
 html[data-theme="dark"] .maiMathBlock{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.12);color:#e8eef5}
 html[data-theme="dark"] .maiMathInline{color:#e8eef5}
+
+/* ===== Menova AI — premium motion =====
+   Transform/opacity only: no layout shift, no cheap bounce. */
+@keyframes maiRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes maiRiseSoft{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes maiMsgUser{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes maiMsgAssistant{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes maiLogoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes maiOverlayIn{from{opacity:0}to{opacity:1}}
+@keyframes maiModalIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes maiMenuIn{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes maiMenuDownIn{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes maiSideIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:translateX(0)}}
+@keyframes maiTopIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes maiTypingDot{0%,65%,100%{opacity:.32;transform:translateY(0) scale(.82)}32%{opacity:1;transform:translateY(-4px) scale(1)}}
+@keyframes maiAvatarPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+@keyframes maiQuotaSheen{from{transform:translateX(-110%)}to{transform:translateX(240%)}}
+@keyframes maiImageIn{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+.maiWrap{--mai-ease:cubic-bezier(.22,1,.36,1);--mai-ease-soft:cubic-bezier(.25,.8,.25,1)}
+.maiScroll{scroll-behavior:smooth;overscroll-behavior:contain;scrollbar-gutter:stable}
+.maiHistory{scroll-behavior:smooth;overscroll-behavior:contain}
+
+/* Entrance choreography */
+.maiSide{animation:maiSideIn .55s var(--mai-ease) both}
+.maiTop{animation:maiTopIn .5s var(--mai-ease) both}
+.maiEmptyLogo{animation:maiRise .65s var(--mai-ease) both,maiLogoFloat 6.5s ease-in-out 1s infinite;will-change:transform}
+.maiEmpty h1{animation:maiRise .65s var(--mai-ease) .08s both}
+.maiEmpty>p{animation:maiRise .65s var(--mai-ease) .16s both}
+.maiSuggest button{animation:maiRiseSoft .55s var(--mai-ease) both;transition:background-color .22s ease,transform .28s var(--mai-ease),border-color .22s ease}
+.maiSuggest button:nth-child(1){animation-delay:.24s}
+.maiSuggest button:nth-child(2){animation-delay:.31s}
+.maiSuggest button:nth-child(3){animation-delay:.38s}
+.maiSuggest button:nth-child(4){animation-delay:.45s}
+.maiSuggest button:nth-child(5){animation-delay:.52s}
+.maiSuggest button:hover{transform:translateX(4px)}
+.maiSuggest button:active{transform:translateX(4px) scale(.995)}
+.maiSuggestIcon{transition:transform .3s var(--mai-ease),background-color .22s ease}
+.maiSuggest button:hover .maiSuggestIcon{transform:scale(1.07) rotate(-2deg)}
+.maiComposerWrap{animation:maiRise .6s var(--mai-ease) .18s both}
+
+/* Messages */
+.maiRow.user{animation:maiMsgUser .42s var(--mai-ease) both;transform-origin:bottom right}
+.maiRow.assistant{animation:maiMsgAssistant .48s var(--mai-ease) both}
+.maiGenImg{animation:maiImageIn .55s var(--mai-ease) both}
+.maiAttachPreview,.maiAttachError,.maiLimitNote{animation:maiRiseSoft .38s var(--mai-ease) both}
+.maiTyping{gap:6px;padding:14px 5px}
+.maiTyping i{width:7px;height:7px;background:#9aa7b4;animation:maiTypingDot 1.25s ease-in-out infinite}
+.maiTyping i:nth-child(2){animation-delay:.14s;background:#c3ccd5}
+.maiTyping i:nth-child(3){animation-delay:.28s;background:#9aa7b4}
+html[data-theme="dark"] .maiTyping i{background:#8fa6b8}
+html[data-theme="dark"] .maiTyping i:nth-child(2){background:#c3d5e2}
+.maiRow.assistant:has(.maiTyping) .maiAvatar,.maiRow.assistant:has(.maiCaret) .maiAvatar{animation:maiAvatarPulse 2.2s ease-in-out infinite}
+.maiCaret{width:7px;border-radius:999px;background:linear-gradient(180deg,var(--accent),#f2764a);animation-duration:1s}
+
+/* Composer + controls */
+.maiComposer{transition:border-color .25s ease,box-shadow .35s var(--mai-ease),transform .35s var(--mai-ease),background-color .25s ease;will-change:transform}
+.maiComposer:focus-within{transform:translateY(-1px);border-color:#cfd8e1;box-shadow:0 1px 2px rgba(11,18,32,.04),0 10px 34px rgba(11,18,32,.10),0 0 0 4px rgba(28,115,164,.055)}
+html[data-theme="dark"] .maiComposer:focus-within{border-color:#38617f;box-shadow:0 10px 34px rgba(0,0,0,.28),0 0 0 4px rgba(94,169,214,.10)}
+.maiAttach,.maiSend,.maiIconBtn,.maiModel,.maiNewChat,.maiHistItem,.maiHistDel,.maiLogout,.maiBtnDark,.maiBtnLight,.maiAuthContinue,.maiAuthClose,.maiPlusMenu button,.maiLibraryPick,.maiLibraryDelete,.maiCodeHead button{transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .25s ease,transform .22s var(--mai-ease),opacity .2s ease}
+.maiAttach:hover:not(:disabled),.maiIconBtn:hover{transform:translateY(-1px)}
+.maiAttach:active:not(:disabled),.maiIconBtn:active,.maiModel:active,.maiNewChat:active,.maiBtnDark:active,.maiBtnLight:active,.maiAuthContinue:active:not(:disabled),.maiLogout:active{transform:scale(.96)}
+.maiAttach svg{transition:transform .3s var(--mai-ease)}
+.maiAttach[aria-expanded="true"] svg{transform:rotate(45deg)}
+.maiSend{box-shadow:0 5px 16px rgba(13,13,13,.16)}
+.maiSend:hover:not(:disabled){transform:translateY(-1px) scale(1.035);box-shadow:0 8px 22px rgba(234,72,29,.28)}
+.maiSend:active:not(:disabled){transform:scale(.94)}
+.maiSend svg{transition:transform .28s var(--mai-ease)}
+.maiSend:hover:not(:disabled) svg{transform:translateY(-1.5px)}
+.maiNewChat:hover{transform:translateX(2px)}
+.maiHistItem{transition:background-color .2s ease,transform .25s var(--mai-ease)}
+.maiHistItem:hover{transform:translateX(2px)}
+.maiHistDel{transition:opacity .18s ease,background-color .2s ease,color .2s ease,transform .2s var(--mai-ease)}
+.maiHistDel:hover{transform:scale(1.08)}
+.maiBtnDark:hover,.maiBtnLight:hover,.maiAuthContinue:hover:not(:disabled){transform:translateY(-1px)}
+.maiModel svg{transition:transform .28s var(--mai-ease)}
+.maiModel[aria-expanded="true"] svg{transform:rotate(180deg)}
+.maiBrand img,.maiAuthLogo{transition:transform .35s var(--mai-ease),box-shadow .35s ease}
+.maiBrand:hover img{transform:translateY(-1px) rotate(-2deg)}
+.maiUserRow{transition:border-color .22s ease,box-shadow .28s ease,transform .28s var(--mai-ease)}
+.maiUserRow:hover{transform:translateY(-1px);box-shadow:0 8px 24px rgba(11,18,32,.07)}
+
+/* Menus and modals */
+.maiModelMenu{transform-origin:top left;animation:maiMenuDownIn .3s var(--mai-ease) both}
+.maiPlusMenu{transform-origin:bottom left;animation:maiMenuIn .32s var(--mai-ease) both}
+.maiPlusMenu button:hover{transform:translateX(3px)}
+.maiPlusIcon{transition:transform .3s var(--mai-ease)}
+.maiPlusMenu button:hover .maiPlusIcon{transform:scale(1.07) rotate(-2deg)}
+.maiAuthOverlay{animation:maiOverlayIn .28s ease both}
+.maiAuthCard,.maiLibraryCard{animation:maiModalIn .42s var(--mai-ease) both;will-change:transform,opacity}
+.maiAuthLogo{animation:maiLogoFloat 6.5s ease-in-out infinite}
+.maiAuthForm input,.maiLibrarySearch{transition:border-color .22s ease,box-shadow .28s ease,background-color .22s ease}
+.maiLibraryItem{animation:maiRiseSoft .42s var(--mai-ease) both}
+.maiLibraryPick:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(11,18,32,.08)}
+
+/* Quota */
+.maiQuota{transition:border-color .25s ease,box-shadow .3s ease,transform .3s var(--mai-ease)}
+.maiQuota:hover{transform:translateY(-1px);box-shadow:0 10px 28px rgba(11,18,32,.07)}
+.maiQuotaBar{position:relative}
+.maiQuotaBar i{position:relative;overflow:hidden;transition:width .9s var(--mai-ease),background-color .35s ease}
+.maiQuotaBar i::after{content:"";position:absolute;inset:0;width:42%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.42),transparent);transform:translateX(-110%);animation:maiQuotaSheen 3.8s ease-in-out 1.2s infinite}
+.maiQuotaPill{transition:border-color .25s ease,box-shadow .3s ease,transform .3s var(--mai-ease),background-color .25s ease}
+.maiQuotaPill:hover{transform:translateY(-1px);box-shadow:0 7px 20px rgba(11,18,32,.08)}
+.maiQuotaRow strong,.maiQuotaPill b{transition:color .3s ease}
+
+/* Mobile drawer */
+@media(max-width:820px){
+  .maiSide{animation:none;transition:transform .42s var(--mai-ease),box-shadow .42s ease;will-change:transform}
+  .maiBackdrop{animation:maiOverlayIn .3s ease both;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  .maiSuggest button:hover{transform:none}
+  .maiSuggest button:active{transform:scale(.995)}
+  .maiComposer:focus-within{transform:none}
+}
+
+@media (prefers-reduced-motion: reduce){
+  .maiWrap,.maiWrap *, .maiWrap *::before,.maiWrap *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .maiScroll,.maiHistory{scroll-behavior:auto!important}
+}
