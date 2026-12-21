@@ -610,7 +610,7 @@ export default function MenovaAI() {
           </button>
           <div className="maiModelWrap">
             <button type="button" className="maiModel" onClick={() => setModelOpen((v) => !v)} aria-haspopup="true" aria-expanded={modelOpen}>
-              Menova AI
+              <span className="maiModelName">Menova AI</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>
             {modelOpen && (

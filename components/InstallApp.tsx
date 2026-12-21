@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -9,6 +10,8 @@ type BeforeInstallPromptEvent = Event & {
 
 const DISMISS_KEY = "menova-install-dismissed";
 const INSTALLED_KEY = "menova-app-installed";
+const AI_DISMISS_KEY = "menova-ai-install-dismissed";
+const AI_INSTALLED_KEY = "menova-ai-app-installed";
 const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 
 function isStandalone() {
@@ -27,12 +30,19 @@ function isIosSafari() {
 }
 
 export default function InstallApp() {
+  const pathname = usePathname();
+  const isAi = pathname === "/ai" || pathname?.startsWith("/ai/");
+  const dismissKey = isAi ? AI_DISMISS_KEY : DISMISS_KEY;
+  const installedKey = isAi ? AI_INSTALLED_KEY : INSTALLED_KEY;
   const [visible, setVisible] = useState(false);
   const [mode, setMode] = useState<"prompt" | "ios" | "manual">("manual");
   const [showHelp, setShowHelp] = useState(false);
   const deferred = useRef<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
+    setVisible(false);
+    setShowHelp(false);
+    deferred.current = null;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     }
@@ -43,8 +53,8 @@ export default function InstallApp() {
       if (isStandalone()) return false;
       if (window.innerWidth > 820) return false;
       try {
-        if (localStorage.getItem(INSTALLED_KEY) === "1") return false;
-        const dismissed = Number(localStorage.getItem(DISMISS_KEY) || 0);
+        if (localStorage.getItem(installedKey) === "1") return false;
+        const dismissed = Number(localStorage.getItem(dismissKey) || 0);
         if (dismissed && Date.now() - dismissed < DISMISS_MS) return false;
       } catch {}
       return true;
@@ -64,7 +74,7 @@ export default function InstallApp() {
       maybeShow("prompt");
     };
     const onInstalled = () => {
-      try { localStorage.setItem(INSTALLED_KEY, "1"); } catch {}
+      try { localStorage.setItem(installedKey, "1"); } catch {}
       setVisible(false);
     };
 
@@ -86,10 +96,10 @@ export default function InstallApp() {
       window.removeEventListener("appinstalled", onInstalled);
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [pathname, dismissKey, installedKey]);
 
   const dismiss = () => {
-    try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch {}
+    try { localStorage.setItem(dismissKey, String(Date.now())); } catch {}
     setVisible(false);
   };
 
@@ -100,7 +110,7 @@ export default function InstallApp() {
       await promptEvent.prompt();
       const choice = await promptEvent.userChoice.catch(() => null);
       if (choice?.outcome === "accepted") {
-        try { localStorage.setItem(INSTALLED_KEY, "1"); } catch {}
+        try { localStorage.setItem(installedKey, "1"); } catch {}
         setVisible(false);
       } else {
         dismiss();
@@ -113,7 +123,7 @@ export default function InstallApp() {
   if (!visible) return null;
 
   return (
-    <div className="installApp" role="dialog" aria-label="Install the Menova app">
+    <div className={`installApp${isAi ? " installAppAi" : ""}`} role="dialog" aria-label={isAi ? "Install the Menova AI app" : "Install the Menova app"}>
       <img className="installAppIcon" src="/brand/icon-192.png" alt="" width={48} height={48} />
       <div className="installAppText">
         <b>Try our App</b>
@@ -122,7 +132,9 @@ export default function InstallApp() {
             ? mode === "ios"
               ? "Tap Share, then “Add to Home Screen”."
               : "Tap the browser menu (⋮), then “Install app” or “Add to Home screen”."
-            : "Install Menova on your phone — faster access, works like a real app."}
+            : isAi
+              ? "Install Menova AI on your phone — chat anytime, works like a real app."
+              : "Install Menova on your phone — faster access, works like a real app."}
         </span>
       </div>
       {!showHelp && (

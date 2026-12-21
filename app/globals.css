@@ -1326,3 +1326,56 @@ html[data-theme="dark"] .maiUserRow{background:#0e2740;border-color:#24465f}
 html[data-theme="dark"] .maiUserAvatar{background:#dbe7f0;color:#16324a;box-shadow:inset 0 0 0 1px rgba(22,50,74,.12),0 0 0 2px #0e2740,0 0 0 3px #33536e}
 html[data-theme="dark"] .maiLogout{color:#8fa6b8}
 html[data-theme="dark"] .maiLogout:hover{background:#1a3a56;color:#f2f8fc}
+
+/* Menova AI — mobile overflow fix */
+.maiWrap{max-width:100vw;overflow:hidden}
+.maiMain{min-width:0;max-width:100%}
+.maiTop{min-width:0;max-width:100%}
+.maiBurger{flex:none}
+.maiModelWrap{min-width:0;flex:0 1 auto}
+.maiModel{max-width:100%;min-width:0}
+.maiModelName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:inherit!important;font-weight:inherit}
+.maiModel svg{flex:none}
+.maiQuotaPill{flex:none;min-width:0}
+.maiTopAuth{flex:none;min-width:0}
+.maiTop .themeToggle{flex:none}
+.maiScroll{overflow-x:hidden;max-width:100%}
+.maiEmpty,.maiThread,.maiComposerWrap{max-width:min(768px,100%)}
+.maiComposer{max-width:100%;min-width:0}
+.maiComposer textarea{flex:1 1 auto;min-width:0;width:100%;overflow-x:hidden;overflow-y:auto}
+.maiComposer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.maiPlusMenu{max-width:calc(100vw - 24px)}
+.maiModelMenu{width:min(270px,calc(100vw - 24px))}
+.maiAuthCard{max-width:min(400px,calc(100vw - 36px))}
+.maiLibraryCard{max-width:min(560px,calc(100vw - 36px))}
+@media(max-width:640px){
+  .maiSide{width:min(272px,86vw)}
+  .maiTop{gap:4px;padding:8px}
+  .maiBurger{width:36px;height:36px}
+  .maiModel{font-size:15px;padding:7px 4px;gap:3px}
+  .maiQuotaPill{margin-left:auto;padding:5px 9px;gap:0}
+  .maiQuotaPill .maiQuotaLabel{display:none}
+  .maiQuotaPill b{font-size:12px;white-space:nowrap}
+  .maiTopAuth{gap:0}
+  .maiTopAuth .maiBtnDark{padding:7px 11px;font-size:13px}
+  .maiTop .themeToggle{width:36px;height:36px}
+  .maiEmpty{padding:5vh 16px 24px}
+  .maiEmpty h1{font-size:27px}
+  .maiSuggest button{padding:13px 8px;gap:11px;min-width:0}
+  .maiSuggestText{min-width:0}
+  .maiThread{padding:22px 14px 28px}
+  .maiComposerWrap{padding:6px 12px 12px}
+  .maiComposer{gap:2px;padding:6px;border-radius:26px}
+  .maiComposer textarea{font-size:16px;line-height:1.35;padding:9px 4px;max-height:140px}
+  .maiAttach,.maiSend{width:37px;height:37px}
+  .maiPlusMenu{left:12px;width:min(320px,calc(100vw - 24px))}
+  .maiDisclaimer{padding:0 4px}
+  .maiAttachPreview{max-width:100%}
+}
+@media(max-width:380px){
+  .maiModel{font-size:14.5px}
+  .maiQuotaPill{padding:5px 8px}
+  .maiTopAuth .maiBtnDark{padding:7px 10px}
+}
+.maiModel .maiModelName{display:inline}
+.installAppAi{bottom:118px;z-index:75}
