@@ -1239,3 +1239,23 @@ html[data-theme="dark"] .maiQuotaBar{background:#1b3a55}
 html[data-theme="dark"] .maiQuotaBar i{background:#d7e9f4}
 html[data-theme="dark"] .maiQuotaBar i.low{background:#f87171}
 html[data-theme="dark"] .maiQuotaPill{background:#102a42;border-color:#24465f;color:#a9c9dc}
+
+/* ===== PWA install banner (mobile) ===== */
+.installApp{position:fixed;left:14px;right:14px;bottom:88px;z-index:69;display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(15,47,74,.10);border-radius:18px;box-shadow:0 2px 6px rgba(15,47,74,.07),0 18px 44px rgba(15,47,74,.20);color:var(--navy);animation:installIn .5s cubic-bezier(.22,.8,.3,1) both}
+@keyframes installIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.installAppIcon{width:48px;height:48px;flex:none;border-radius:13px;border:1px solid rgba(15,47,74,.08);background:#fff}
+.installAppText{display:grid;gap:1px;min-width:0;flex:1}
+.installAppText b{font-size:15px;font-weight:700;letter-spacing:-.01em;line-height:1.25}
+.installAppText span{font-size:12.5px;line-height:1.4;color:var(--gray)}
+.installAppBtn{flex:none;background:var(--accent);color:#fff;font-weight:700;font-size:14px;padding:10px 18px;border-radius:999px;box-shadow:0 6px 16px rgba(234,72,29,.30);transition:filter .2s ease,transform .2s ease}
+.installAppBtn:hover{filter:brightness(1.07)}
+.installAppBtn:active{transform:scale(.97)}
+.installAppBtn:focus-visible,.installAppClose:focus-visible{outline:3px solid rgba(234,72,29,.55);outline-offset:2px}
+.installAppClose{flex:none;align-self:flex-start;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--gray);background:rgba(15,47,74,.05);transition:background .2s ease,color .2s ease}
+.installAppClose:hover{background:rgba(15,47,74,.10);color:var(--navy)}
+html[data-theme="dark"] .installApp{background:rgba(16,42,66,.94);border-color:#2a4f6e;color:#eaf3f9;box-shadow:0 2px 6px rgba(0,0,0,.3),0 18px 44px rgba(0,0,0,.45)}
+html[data-theme="dark"] .installAppText span{color:#b9cbda}
+html[data-theme="dark"] .installAppClose{background:rgba(255,255,255,.08);color:#b9cbda}
+html[data-theme="dark"] .installAppClose:hover{background:rgba(255,255,255,.14);color:#fff}
+@media(min-width:821px){.installApp{display:none}}
+@media(prefers-reduced-motion:reduce){.installApp{animation:none}}

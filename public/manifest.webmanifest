@@ -1,0 +1,24 @@
+{
+  "name": "Menova",
+  "short_name": "Menova",
+  "description": "Menova — Born To Build. We build eCommerce websites for Bangladesh businesses, with Menova AI, client portal and support.",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0f2f4a",
+  "lang": "en",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Menova AI", "short_name": "Menova AI", "description": "Chat with Menova AI", "url": "/ai", "icons": [{ "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "My Dashboard", "short_name": "Dashboard", "description": "Open your Menova client portal", "url": "/dashboard", "icons": [{ "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}
