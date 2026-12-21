@@ -339,7 +339,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <p>{t.aiS}</p>
             <div className="aiPromoActions">
               <a className="btn btnAccent btnLg" href="/ai">{t.aiCta} →</a>
-              <span className="aiQuotaPill">⚡ {t.aiQuota}: <b>{aiQuota ? `${aiQuota.remaining}/${aiQuota.limit}` : "…/500"} {t.aiLeft}</b></span>
+              <span className="aiQuotaPill"><span className="aiQuotaLabel">{t.aiQuota}</span><b>{aiQuota ? `${aiQuota.remaining} / ${aiQuota.limit}` : "… / 500"} {t.aiLeft}</b></span>
             </div>
             <p className="aiPromoNote">{t.aiShared}</p>
           </div>

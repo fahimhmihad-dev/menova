@@ -394,8 +394,8 @@ export default function MenovaAI() {
 
         <div className="maiQuota">
           <div className="maiQuotaRow">
-            <span>⚡ Public quota today</span>
-            <strong>{quota ? `${quota.remaining}/${quota.limit} left` : "…/500 left"}</strong>
+            <span className="maiQuotaLabel">Public quota</span>
+            <strong>{quota ? `${quota.remaining} / ${quota.limit} left` : "… / 500 left"}</strong>
           </div>
           <div className="maiQuotaBar" role="progressbar" aria-valuenow={quotaPct} aria-valuemin={0} aria-valuemax={100}>
             <i style={{ width: `${quotaPct}%` }} className={quotaPct <= 10 ? "low" : ""} />
@@ -454,7 +454,7 @@ export default function MenovaAI() {
             )}
           </div>
           <span className="maiQuotaPill" title="Public quota shared by everyone — resets at midnight">
-            ⚡ Public quota: {quota ? `${quota.remaining}/${quota.limit} left` : "…/500 left"}
+            <span className="maiQuotaLabel">Public quota</span><b>{quota ? `${quota.remaining} / ${quota.limit} left` : "… / 500 left"}</b>
           </span>
           {authChecked && !user && (
             <span className="maiTopAuth">
@@ -517,7 +517,7 @@ export default function MenovaAI() {
         <div className="maiComposerWrap">
           {quotaOut && (
             <p className="maiLimitNote">
-              ⚡ Today's public quota (500 shared messages) is used up. It resets at midnight — please come back then.
+              Today's public quota (500 shared messages) is used up. It resets at midnight — please come back then.
             </p>
           )}
           <div className="maiComposer" onClick={() => { if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); }}>
@@ -575,7 +575,7 @@ export default function MenovaAI() {
             <img src="/brand/icon.webp" alt="Menova" width={52} height={52} className="maiAuthLogo" />
             <h2>Daily Public Free Limit Ended</h2>
             <p className="maiAuthSub">Come back tomorrow — the free quota resets at midnight.</p>
-            <p className="maiAuthQuota">⚡ Public quota today: 0/500 left — shared by everyone.</p>
+            <p className="maiAuthQuota">Public quota today: 0/500 left — shared by everyone.</p>
             <button type="button" className="maiAuthContinue maiLimitOk" onClick={() => setLimitOpen(false)}>OK</button>
           </div>
         </div>
@@ -603,7 +603,7 @@ export default function MenovaAI() {
                 ? <>Don&apos;t have an account? <button type="button" onClick={() => { setAuthMode("signup"); setAuthError(""); setAuthNotice(""); }}>Sign up</button></>
                 : <>Already have an account? <button type="button" onClick={() => { setAuthMode("login"); setAuthError(""); setAuthNotice(""); }}>Log in</button></>}
             </p>
-            <p className="maiAuthQuota">⚡ Public quota today: {quota ? `${quota.remaining}/${quota.limit} left` : "…/500 left"} — shared by everyone, resets at midnight.</p>
+            <p className="maiAuthQuota">Public quota today: {quota ? `${quota.remaining}/${quota.limit} left` : "…/500 left"} — shared by everyone, resets at midnight.</p>
           </div>
         </div>
       )}
