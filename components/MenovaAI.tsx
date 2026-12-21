@@ -20,8 +20,12 @@ interface Quota { limit: number; used: number; remaining: number; resetAt: strin
 interface AiUser { id: string; email: string; name: string }
 type AuthMode = "login" | "signup";
 
-const STORE_KEY = "menova-ai-chats";
-const LIBRARY_KEY = "menova-ai-library";
+// Legacy shared keys (pre-privacy-fix). Migrated once to the first
+// logged-in user, then removed — never shown to guests/other users.
+const LEGACY_STORE_KEY = "menova-ai-chats";
+const LEGACY_LIBRARY_KEY = "menova-ai-library";
+const storeKeyFor = (uid: string) => `menova-ai-chats:${uid}`;
+const libraryKeyFor = (uid: string) => `menova-ai-library:${uid}`;
 interface LibraryItem extends Attachment { id: string; addedAt: number }
 
 /** Claude-style time-based greeting, in the visitor's local time. */
@@ -214,6 +218,7 @@ export default function MenovaAI() {
   const limitShownRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const userIdRef = useRef<string | null>(null);
 
   const active = chats.find((c) => c.id === activeId) || null;
   const messages = active?.messages || [];
@@ -226,20 +231,8 @@ export default function MenovaAI() {
     : null;
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Chat[];
-        if (Array.isArray(parsed)) setChats(parsed.filter((c) => c && c.id && Array.isArray(c.messages)));
-      }
-    } catch { /* ignore */ }
-    try {
-      const rawLib = localStorage.getItem(LIBRARY_KEY);
-      if (rawLib) {
-        const parsed = JSON.parse(rawLib) as LibraryItem[];
-        if (Array.isArray(parsed)) setLibrary(parsed.filter((i) => i && i.id && i.name));
-      }
-    } catch { /* ignore */ }
+    // Chats/library are loaded per-user in the effect below, once auth
+    // is known — guests never see a previous user's history.
     fetch("/api/ai/quota")
       .then((r) => r.json())
       .then((q) => setQuota(q as Quota))
@@ -259,6 +252,50 @@ export default function MenovaAI() {
     const { data: sub } = sb.auth.onAuthStateChange((_e, session) => { apply(session?.user ?? null); setAuthChecked(true); });
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  // Privacy: history + library belong to the logged-in user only.
+  // Logout / guest => clear view; login => load only that user's data.
+  const clearPrivateState = useCallback(() => {
+    setChats([]);
+    setActiveId(null);
+    setLibrary([]);
+    setLibraryOpen(false);
+    setLibrarySearch("");
+    setAttachment(null);
+    setAttachError("");
+    setInput("");
+    setStreaming(null);
+    setImageMode(false);
+    setPlusOpen(false);
+    setSidebarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    userIdRef.current = user?.id ?? null;
+    if (!user) { clearPrivateState(); return; }
+    const uid = user.id;
+    const load = <T,>(key: string, legacyKey: string, valid: (v: T) => boolean): T[] => {
+      try {
+        let raw = localStorage.getItem(key);
+        if (raw === null) {
+          const legacy = localStorage.getItem(legacyKey);
+          if (legacy !== null) {
+            // One-time migration of pre-fix chats to this user.
+            localStorage.setItem(key, legacy);
+            localStorage.removeItem(legacyKey);
+            raw = legacy;
+          }
+        }
+        if (!raw) return [];
+        const parsed = JSON.parse(raw) as T[];
+        return Array.isArray(parsed) ? parsed.filter(valid) : [];
+      } catch { return []; }
+    };
+    setChats(load<Chat>(storeKeyFor(uid), LEGACY_STORE_KEY, (c) => Boolean(c && c.id && Array.isArray(c.messages))));
+    setLibrary(load<LibraryItem>(libraryKeyFor(uid), LEGACY_LIBRARY_KEY, (i) => Boolean(i && i.id && i.name)));
+    setActiveId(null);
+  }, [authChecked, user?.id, clearPrivateState]);
 
   // Local clock for the greeting; refresh each minute so it flips on time.
   useEffect(() => {
@@ -284,12 +321,16 @@ export default function MenovaAI() {
   }, [user, quotaOut]);
 
   const persist = useCallback((next: Chat[]) => {
-    setChats(next);
+    const uid = user?.id;
+    if (!uid) return; // guests have no history to save
+    // Only update the visible list if this user is still logged in
+    // (an in-flight reply must not reappear after logout).
+    if (userIdRef.current === uid) setChats(next);
     try {
       const slim = next.slice(0, 50).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, ...m }) => m) }));
-      localStorage.setItem(STORE_KEY, JSON.stringify(slim));
+      localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
     } catch { /* ignore */ }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -348,23 +389,29 @@ export default function MenovaAI() {
     } finally { setAuthBusy(false); }
   }
   async function logout() {
+    userIdRef.current = null;
+    clearPrivateState();
+    setUser(null);
     const sb = getBrowserSupabase();
     await sb?.auth.signOut().catch(() => {});
-    setUser(null);
   }
 
   function saveToLibrary(att: Attachment) {
+    const uid = user?.id;
+    if (!uid) return;
     setLibrary((prev) => {
       const item: LibraryItem = { ...att, id: `lib${Date.now().toString(36)}`, addedAt: Date.now() };
       const next = [item, ...prev.filter((i) => i.name !== att.name)].slice(0, 24);
-      try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); } catch { /* storage full — keep in memory */ }
-      return next;
+      try { localStorage.setItem(libraryKeyFor(uid), JSON.stringify(next)); } catch { /* storage full — keep in memory */ }
+      return userIdRef.current === uid ? next : prev;
     });
   }
   function deleteFromLibrary(id: string) {
+    const uid = user?.id;
+    if (!uid) return;
     setLibrary((prev) => {
       const next = prev.filter((i) => i.id !== id);
-      try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      try { localStorage.setItem(libraryKeyFor(uid), JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
   }
@@ -649,6 +696,7 @@ export default function MenovaAI() {
           New chat
         </button>
 
+        {user && (
         <div className="maiHistory">
           <p className="maiHistoryLabel">Recent chats</p>
           {chats.length === 0 && <p className="maiHistoryEmpty">No chats yet.<br />Ask your first question!</p>}
@@ -666,6 +714,7 @@ export default function MenovaAI() {
             </div>
           ))}
         </div>
+        )}
 
         <div className="maiQuota">
           <div className="maiQuotaRow">
@@ -909,7 +958,7 @@ export default function MenovaAI() {
         </div>
       </main>
     
-      {libraryOpen && (
+      {libraryOpen && user && (
         <div className="maiAuthOverlay" role="dialog" aria-modal="true" aria-label="Your library" onClick={() => setLibraryOpen(false)}>
           <div className="maiLibraryCard" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="maiAuthClose" aria-label="Close" onClick={() => setLibraryOpen(false)}>✕</button>
