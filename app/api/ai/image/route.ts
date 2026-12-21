@@ -3,6 +3,7 @@ import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /** Menova AI image generation.
  *  Auth required (same login gate as chat) and each successful image
@@ -71,18 +72,31 @@ export async function POST(req: Request) {
 
   try {
     const seed = Math.floor(Math.random() * 1_000_000);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&seed=${seed}&nologo=true`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(90000) });
-    if (!res.ok) throw new Error(`upstream ${res.status}`);
-    const type = res.headers.get("content-type") || "image/jpeg";
-    if (!type.startsWith("image/")) throw new Error("not an image");
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length === 0 || buf.length > 8 * 1024 * 1024) throw new Error("bad image size");
-    const quota = await incrementAiUsage();
-    return NextResponse.json({
-      image: `data:${type.split(";")[0]};base64,${buf.toString("base64")}`,
-      quota,
-    });
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed}&nologo=true&referrer=menovabuilds.vercel.app`;
+    // Upstream free tier allows ~1 image/45s per network; Vercel egress IPs
+    // are shared, so a 402/429 here does not mean the user's own network is
+    // limited. Retry once, then hand the URL to the browser to load directly.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(url, { signal: AbortSignal.timeout(45000) }).catch(() => null);
+      if (res?.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
+        const type = res.headers.get("content-type") || "image/jpeg";
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
+          const quota = await incrementAiUsage();
+          return NextResponse.json({
+            image: `data:${type.split(";")[0]};base64,${buf.toString("base64")}`,
+            quota,
+          });
+        }
+      }
+      if (res && res.status !== 402 && res.status !== 429) break;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 9000));
+      else {
+        const quota = await incrementAiUsage();
+        return NextResponse.json({ image: url, quota });
+      }
+    }
+    throw new Error("upstream unavailable");
   } catch {
     return NextResponse.json(
       {
