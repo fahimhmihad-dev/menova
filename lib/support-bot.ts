@@ -19,7 +19,7 @@ function packageLines(c: SiteContent): string {
 }
 
 const PRICE_ANSWER = (c: SiteContent) =>
-  `Menova has no monthly subscription, so we don't show fixed prices. Our packages:\n${packageLines(c)}\n\nThe price depends on your website project. Contact us, tell us about your project, and we will discuss your requirements and inform you of the price before any work begins. You can leave your name and phone below and our team will contact you.`;
+  `Menova has no monthly subscription, so we don't show fixed prices. Our packages:\n${packageLines(c)}\n\nThe price depends on your website project. Contact us, tell us about your project, and we will discuss your requirements and inform you of the price before any work begins. Share your name, phone/WhatsApp number and a brief description of your website project here, and our team will contact you.`;
 
 interface Rule {
   keys: string[];
@@ -34,7 +34,7 @@ const RULES: Rule[] = [
   {
     keys: ["trial", "free", "demo", "test", "try", "consultation", "ফ্রি", "ট্রায়াল", "পরামর্শ"],
     answer: () =>
-      `We offer a free consultation instead of a trial: tell us about your website project, we discuss your requirements, and then confirm a project-based price — no monthly subscription. Leave your name and phone below or tap "Get a free quote" on the homepage.`,
+      `We offer a free consultation instead of a trial: tell us about your website project, we discuss your requirements, and then confirm a project-based price — no monthly subscription. Share your name, phone/WhatsApp number and what website you want to make here, or tap "Get a free quote" on the homepage.`,
   },
   {
     keys: ["bkash", "nagad", "rocket", "payment", "pay", "eps", "card", "visa", "পেমেন্ট", "বিকাশ", "নগদ", "টাকা নিব", "payment method"],
@@ -63,7 +63,7 @@ const RULES: Rule[] = [
   {
     keys: ["custom", "website", "site", "domain", "কাস্টম", "ওয়েবসাইট", "ডোমেইন"],
     answer: (c) =>
-      `You get a full store website with theme customization and your own custom domain depending on your package and project. Need something fully custom? Tell us what you have in mind and our team will help — share your name and phone below and we'll contact you.`,
+      `You get a full store website with theme customization and your own custom domain depending on your package and project. Need something fully custom? Tell us what you have in mind and our team will help — share your name, phone/WhatsApp number and your project idea here and we'll contact you.`,
   },
   {
     keys: ["feature", "ki ki", "what can", "dashboard", "order", "product", "analytics", "ফিচার", "কি কি"],
@@ -80,7 +80,7 @@ const RULES: Rule[] = [
         c.footer.address ? `📍 ${c.footer.address}` : "",
       ].filter(Boolean);
       return bits.length
-        ? `You can reach us here:\n${bits.join("\n")}\n\nOr leave your name and phone below and we'll contact you.`
+        ? `You can reach us here:\n${bits.join("\n")}\n\nOr share your name, phone/WhatsApp number and your project idea here and we'll contact you.`
         : `Leave your name and phone below and our team will contact you shortly.`;
     },
   },
@@ -113,12 +113,13 @@ export function knowledgeAnswer(message: string, c: SiteContent): ChatReply {
   if (bestFaq) return { reply: bestFaq.a, source: "knowledge" };
 
   for (const rule of RULES) {
-    if (rule.keys.some((k) => text.includes(k))) return { reply: rule.answer(c), source: "knowledge" };
+    if (rule.keys.some((k) => (k.length <= 3 ? new RegExp(`\\b${k}\\b`).test(text) : text.includes(k))))
+      return { reply: rule.answer(c), source: "knowledge" };
   }
 
   const fallback =
     c.support?.fallback ||
-    `I couldn't find an exact answer for that. Our team can help — leave your name and phone number below and we'll contact you shortly. You can also ask me about packages & price, free consultation, bKash/Nagad payment or Pathao/Steadfast delivery.`;
+    `I couldn't find an exact answer for that. Our team can help — share your name, phone/WhatsApp number and what website you want to make here and we'll contact you shortly. You can also ask me about packages & price, free consultation, bKash/Nagad payment or Pathao/Steadfast delivery.`;
   return { reply: fallback, source: "fallback", offerLead: true };
 }
 
@@ -126,6 +127,7 @@ export function systemPrompt(c: SiteContent): string {
   return [
     `You are "Support", the friendly support assistant on the ${c.brand.name} website (${c.brand.name} — Born To Build), a website-building service for Bangladesh businesses (Menova builds the client's eCommerce website project-based; no monthly subscription; price confirmed after contact based on the project).`,
     `Answer briefly and helpfully in the customer's language (English, Bangla or Banglish). Never invent prices, features or contact details beyond the facts below. If unsure, offer to take their name and phone so the team can contact them.`,
+    `LEAD CAPTURE (strict): When a customer shows interest in a package, quote, consultation or starting a project, ask for ALL THREE: (1) their name, (2) their phone/WhatsApp number, and (3) a brief description of the website project they want. Ask for any of these that are still missing. NEVER say their details are received, saved, noted or that the team will contact them based on details shared in chat — the server saves the lead and sends the confirmation itself. Until the customer shares a phone number, only say you can take their details here so the team can contact them.`,
     `BUSINESS MODEL (strict): Menova has NO monthly subscription and NO fixed/package prices shown. NEVER quote any amount, monthly price, discount or free trial — even if older content or the customer mentions one. Price is decided after contact, based on the client\u2019s website project; Menova discusses requirements first, then informs the client of the price before work begins. For any price/dam question, explain this, list the packages, and offer to take name + phone for a quote. Free consultation is available. Packages:\n${packageLines(c)}`,
     `Integrations: ${c.features.integrations.join(", ")}. EPS Payment Gateway support is being added.`,
     `Steps to start: ${c.steps.map((s) => s.title).join(" → ")}. No coding needed. Custom domain depending on package/project.`,

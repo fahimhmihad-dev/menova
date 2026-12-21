@@ -135,6 +135,63 @@ export async function addLead(lead: Omit<Lead, "id" | "created_at">): Promise<vo
   demoLeads.unshift({ ...lead, id: crypto.randomUUID(), created_at: new Date().toISOString() });
 }
 
+/** Save a Support-chatbot lead, deduped by phone within 24h: a repeat
+ *  message from the same customer updates the existing lead with any
+ *  richer name/plan/project instead of creating duplicates. Returns
+ *  "created" | "updated". Throws if the insert/update fails, so callers
+ *  must not tell the customer their details were received. */
+export async function upsertChatLead(lead: {
+  name?: string; email?: string; phone: string; message?: string; plan?: string;
+}): Promise<"created" | "updated"> {
+  const row = {
+    kind: "chatbot" as const,
+    name: lead.name || null,
+    email: lead.email || null,
+    phone: lead.phone,
+    message: lead.message || null,
+    plan: lead.plan || null,
+  };
+  const sb = getSupabase();
+  if (sb) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: existing } = await sb
+      .from("leads").select("id,name,email,message,plan")
+      .eq("kind", "chatbot").eq("phone", lead.phone).gte("created_at", since)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (existing?.id) {
+      const { error } = await sb.from("leads").update({
+        name: row.name || existing.name,
+        email: row.email || existing.email,
+        // Keep the longest project description seen so far.
+        message: (row.message || "").length >= (existing.message || "").length ? row.message : existing.message,
+        plan: row.plan || existing.plan,
+      }).eq("id", existing.id);
+      if (error) throw new Error(error.message);
+      return "updated";
+    }
+    const { error } = await sb.from("leads").insert(row);
+    if (error) throw new Error(error.message);
+    return "created";
+  }
+  const since = Date.now() - 24 * 60 * 60 * 1000;
+  const existing = demoLeads.find(
+    (l) => l.kind === "chatbot" && l.phone === lead.phone && new Date(l.created_at).getTime() >= since,
+  );
+  if (existing) {
+    existing.name = lead.name || existing.name;
+    existing.email = lead.email || existing.email;
+    if ((lead.message || "").length >= (existing.message || "").length) existing.message = lead.message;
+    existing.plan = lead.plan || existing.plan;
+    return "updated";
+  }
+  demoLeads.unshift({
+    id: crypto.randomUUID(), kind: "chatbot", name: lead.name, email: lead.email,
+    phone: lead.phone, message: lead.message, plan: lead.plan,
+    created_at: new Date().toISOString(),
+  });
+  return "created";
+}
+
 export async function listLeads(): Promise<Lead[]> {
   const sb = getSupabase();
   if (sb) {

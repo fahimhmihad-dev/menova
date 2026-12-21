@@ -35,9 +35,9 @@ export interface SiteContent {
 
 export interface Lead {
   id: string;
-  kind: "newsletter" | "signup" | "contact";
+  kind: "newsletter" | "signup" | "contact" | "chatbot";
   name?: string;
-  email: string;
+  email?: string;
   phone?: string;
   message?: string;
   plan?: string;

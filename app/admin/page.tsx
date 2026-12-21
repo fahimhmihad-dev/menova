@@ -198,10 +198,18 @@ export default function Admin() {
           <button className="btn btnAccent" disabled={busy === "save"} onClick={() => save()}>{busy === "save" ? <><BrandSpinner /> Saving…</> : "Save"}</button></div>}
 
         {tab === "leads" && <div className="adminCard"><h2>Leads</h2>
-          {leads.length === 0 && <p style={{ color: "var(--gray)" }}>No leads yet. Newsletter, signup and contact submissions will appear here.</p>}
+          {leads.length === 0 && <p style={{ color: "var(--gray)" }}>No leads yet. Newsletter, signup, contact and Support chatbot submissions will appear here.</p>}
           {leads.map((l) => <div className="leadRow" key={l.id}>
-            <div><b>{l.name || l.email}</b> · {l.kind}{l.plan && <> · {l.plan}</>}<br />
-              <small>{l.email}{l.phone && <> · {l.phone}</>} · {new Date(l.created_at).toLocaleString()}</small>
+            <div><b>{l.name || l.email || l.phone || "Lead"}</b>{" "}
+              {l.kind === "chatbot"
+                ? <span className="leadBadge">💬 Chatbot</span>
+                : <>· {l.kind}</>}
+              {l.plan && <> · {l.plan}</>}<br />
+              <small>
+                {l.phone && <a href={`tel:${l.phone}`}>{l.phone}</a>}
+                {l.email && <>{l.phone ? " · " : ""}{l.email}</>}
+                {" · "}{new Date(l.created_at).toLocaleString()}
+              </small>
               {l.message && <p>{l.message}</p>}</div>
             <button className="btn btnOutline" style={{ width: "auto", height: "fit-content" }}
               onClick={async () => { await fetch("/api/leads", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: l.id }) }); load(); }}>Delete</button>

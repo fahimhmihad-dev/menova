@@ -78,7 +78,8 @@ export default function SupportChat({ content }: { content: SiteContent }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, history }),
       });
-      const data = (await res.json()) as { reply?: string; offerLead?: boolean };
+      const data = (await res.json()) as { reply?: string; offerLead?: boolean; leadCaptured?: boolean };
+      if (data.leadCaptured) setLeadSent(true);
       const wait = Math.max(0, 650 - (Date.now() - started));
       await new Promise((r) => setTimeout(r, wait));
       setMsgs((m) => [...m, {

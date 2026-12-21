@@ -953,3 +953,9 @@ html[data-theme="dark"] .svCard>small{color:#5b6472}
 .stepsGrid>div:nth-child(2) .stepEyebrow{color:var(--brand-blue)}
 html[data-theme="dark"] .stepEyebrow{color:#ff8a5c}
 html[data-theme="dark"] .stepsGrid>div:nth-child(2) .stepEyebrow{color:#8fcdf2}
+
+/* Admin Leads: chatbot source badge */
+.leadBadge{display:inline-block;padding:2px 9px;border-radius:999px;background:#fdeee7;color:#c53a12;border:1px solid #f6cdb8;font-size:12px;font-weight:700;vertical-align:middle}
+html[data-theme="dark"] .leadBadge{background:#3a2418;color:#ffb59d;border-color:#6b3a24}
+.leadRow small a{color:inherit;font-weight:700;text-decoration:none}
+.leadRow small a:hover{text-decoration:underline}

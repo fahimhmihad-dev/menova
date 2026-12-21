@@ -11,17 +11,24 @@ create table if not exists public.site_content (
   updated_at timestamptz not null default now()
 );
 
--- Form submissions: newsletter / signup / contact
+-- Form submissions: newsletter / signup / contact, plus Support-chatbot
+-- leads captured server-side in /api/chat (kind='chatbot', email optional).
 create table if not exists public.leads (
   id uuid primary key default gen_random_uuid(),
-  kind text not null check (kind in ('newsletter', 'signup', 'contact')),
+  kind text not null check (kind in ('newsletter', 'signup', 'contact', 'chatbot')),
   name text,
-  email text not null,
+  email text,
   phone text,
   message text,
   plan text,
   created_at timestamptz not null default now()
 );
+
+-- Existing databases: allow chatbot leads without an email address.
+alter table public.leads drop constraint if exists leads_kind_check;
+alter table public.leads add constraint leads_kind_check
+  check (kind in ('newsletter', 'signup', 'contact', 'chatbot'));
+alter table public.leads alter column email drop not null;
 
 alter table public.site_content enable row level security;
 alter table public.leads enable row level security;
