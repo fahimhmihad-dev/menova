@@ -10,13 +10,14 @@ import { useBotCheck } from "@/components/BotCheck";
 import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
 import { isAttachedImageEditRequest } from "@/lib/image-intent";
 import { parseResizeRequest, resizeImageClient, type ResizeRequest } from "@/lib/image-resize";
+import { loadChatImages, pruneChatImages, saveChatImages } from "@/lib/chat-image-store";
 
 /** Menova AI (/ai) — ChatGPT-style chat interface in Menova branding.
  *  Sidebar (new chat, localStorage history, live daily quota widget),
  *  message thread with markdown + code copy, rounded composer.
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
-interface Msg { role: "user" | "assistant"; content: string; image?: string; video?: string }
+interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string }
 interface Attachment { kind: "image" | "text"; name: string; dataUrl?: string; text?: string }
 interface Chat { id: string; title: string; messages: Msg[]; updatedAt: number }
 interface Quota { limit: number; used: number; remaining: number; resetAt: string; tracked: boolean }
@@ -396,6 +397,9 @@ export default function MenovaAI() {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const userIdRef = useRef<string | null>(null);
   const chatsOwnerRef = useRef<string | null>(null);
+  // Image ids already written to IndexedDB this session, so persist()
+  // does not re-compress/re-save every image on every message.
+  const savedImageIdsRef = useRef<Set<string>>(new Set());
 
   // Never render another account's chats, even for one frame during an
   // account switch: history is visible only when its owner matches.
@@ -413,6 +417,7 @@ export default function MenovaAI() {
 
   const clearPrivateState = useCallback(() => {
     chatsOwnerRef.current = null;
+    savedImageIdsRef.current = new Set();
     setChatsOwner(null);
     setChats([]);
     setActiveId(null);
@@ -484,11 +489,35 @@ export default function MenovaAI() {
       } catch { return []; }
     };
     if (userIdRef.current !== uid) return; // stale effect after switch
-    setChats(load<Chat>(storeKeyFor(uid), (c) => Boolean(c && c.id && Array.isArray(c.messages))));
+    const loadedChats = load<Chat>(storeKeyFor(uid), (c) => Boolean(c && c.id && Array.isArray(c.messages)));
+    setChats(loadedChats);
     setLibrary(load<LibraryItem>(libraryKeyFor(uid), (i) => Boolean(i && i.id && i.name)));
     chatsOwnerRef.current = uid;
     setChatsOwner(uid);
     setActiveId(null);
+    // Restore generated/edited/attached images from IndexedDB (chat
+    // records hold only imageId references). Guarded by uid so a
+    // late-resolving load can never paint another account's images.
+    const imageIds = loadedChats.flatMap((c) =>
+      c.messages.map((m) => m.imageId).filter((id): id is string => Boolean(id)),
+    );
+    if (imageIds.length > 0) {
+      loadChatImages(uid, imageIds).then((found) => {
+        if (found.size === 0) return;
+        if (userIdRef.current !== uid || chatsOwnerRef.current !== uid) return;
+        found.forEach((_src, id) => savedImageIdsRef.current.add(id));
+        setChats((prev) =>
+          prev.map((c) => ({
+            ...c,
+            messages: c.messages.map((m) =>
+              m.imageId && !m.image && found.has(m.imageId)
+                ? { ...m, image: found.get(m.imageId) }
+                : m,
+            ),
+          })),
+        );
+      }).catch(() => { /* images stay as text-only history */ });
+    }
   }, [authChecked, user?.id, clearPrivateState]);
 
   // Local clock for the greeting; refresh each minute so it flips on time.
@@ -517,13 +546,48 @@ export default function MenovaAI() {
   const persist = useCallback((next: Chat[]) => {
     const uid = user?.id;
     if (!uid) return; // guests have no history to save
+    // Give every image a stable id so it can be restored after the
+    // app is reopened. The image data itself goes to IndexedDB
+    // (compressed, per-account); localStorage keeps only the id.
+    const withIds = next.map((c) => ({
+      ...c,
+      messages: c.messages.map((m) =>
+        m.image && !m.imageId
+          ? { ...m, imageId: `img${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}` }
+          : m,
+      ),
+    }));
     // Only update the visible list if this user still owns the view
     // (an in-flight reply must not reappear after logout/switch).
-    if (userIdRef.current === uid && chatsOwnerRef.current === uid) setChats(next);
+    if (userIdRef.current === uid && chatsOwnerRef.current === uid) setChats(withIds);
+    const kept = withIds.slice(0, 50);
     try {
-      const slim = next.slice(0, 50).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, video: _vid, ...m }) => m) }));
+      const slim = kept.map((c) => ({ ...c, messages: c.messages.map(({ image: _img, video: _vid, ...m }) => m) }));
       localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
-    } catch { /* ignore */ }
+    } catch {
+      // Quota: keep fewer chats rather than losing the newest history.
+      try {
+        const slim = kept.slice(0, 20).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, video: _vid, ...m }) => m) }));
+        localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
+      } catch { /* ignore */ }
+    }
+    // Save any not-yet-saved images, then prune ones no kept chat
+    // references (deleted chats, trimmed history) — quota-safe.
+    const toSave: { id: string; src: string }[] = [];
+    const referenced = new Set<string>();
+    for (const c of kept) {
+      for (const m of c.messages) {
+        if (!m.imageId) continue;
+        referenced.add(m.imageId);
+        if (m.image && !savedImageIdsRef.current.has(m.imageId)) {
+          savedImageIdsRef.current.add(m.imageId);
+          toSave.push({ id: m.imageId, src: m.image });
+        }
+      }
+    }
+    saveChatImages(uid, toSave)
+      .then(() => pruneChatImages(uid, referenced))
+      .catch(() => { /* storage unavailable — chat text still saved */ });
   }, [user?.id]);
 
   useEffect(() => {
@@ -902,7 +966,7 @@ export default function MenovaAI() {
     // torn"); only questions/writing tasks stay in text chat.
     const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
-      .map(({ image: _img, ...m }) => m);
+      .map(({ image: _img, imageId: _iid, video: _vid, ...m }) => m);
     // Pure resize ("16:9", "resize to 9:16", "ছবিটা 16:9 করো") with an
     // attached image — or referring to the last image in this chat —
     // is canvas geometry only. It must never reach the AI edit
@@ -985,7 +1049,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = visibleChats.find((c) => c.id === chatId);
-      history = (cur?.messages || []).map(({ image: _img, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
+      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
       baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
