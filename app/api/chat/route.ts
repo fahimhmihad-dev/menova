@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic";
 
 /** Menova Support chat.
  *  Layer 1: built-in knowledge answers (always works, no key needed).
- *  Layer 2: if AI_API_KEY is set in Vercel env, an OpenAI-compatible
- *  chat endpoint answers with a Menova system prompt; any error falls
+ *  Layer 2: if NVIDIA_API_KEY is set in Vercel env, the NVIDIA chat
+ *  endpoint answers with a Menova system prompt; any error falls
  *  back to layer 1. The key never reaches the browser.
  *  Lead capture: when the customer shares a Bangladeshi phone number in
  *  the chat, the lead is saved server-side to public.leads
@@ -18,10 +18,10 @@ export const dynamic = "force-dynamic";
 interface HistoryItem { role: "user" | "assistant"; content: string }
 
 async function aiAnswer(message: string, history: HistoryItem[], prompt: string): Promise<string | null> {
-  const key = process.env.AI_API_KEY;
+  const key = process.env.NVIDIA_API_KEY;
   if (!key) return null;
-  const base = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-  const model = process.env.AI_MODEL || "gpt-4o-mini";
+  const base = "https://integrate.api.nvidia.com/v1";
+  const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b";
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",

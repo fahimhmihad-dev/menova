@@ -162,9 +162,9 @@ export async function POST(req: Request) {
       } else logFail("bria-rmbg","no-token");
       // fall through to edit models with explicit transparent instruction
     }
-    // Edit path: attached image + edit request. Identity-preserving edit
-    // model first, then multimodal image model. Never silently generate
-    // an unrelated new image instead of editing.
+    // Edit path: attached image + edit request via the identity-preserving
+    // edit model (BRIA above for background removal). Never silently
+    // generate an unrelated new image instead of editing.
     if (inputImage) {
       if (process.env.NVIDIA_API_KEY) {
         try {
@@ -186,34 +186,6 @@ export async function POST(req: Request) {
             logFail("nim-kontext", "no-image", JSON.stringify(data).slice(0, 200));
           } else logFail("nim-kontext", res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail("nim-kontext", "exception", e instanceof Error ? e.message : String(e)); }
-      }
-      const aiKeyEdit = process.env.AI_API_KEY;
-      if (aiKeyEdit) {
-        try {
-          const mime = inputImage.slice(5, inputImage.indexOf(";"));
-          const b64in = inputImage.slice(inputImage.indexOf(",") + 1);
-          const model = process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image";
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyEdit },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: `Edit this image: ${enhanced}` }, { inlineData: { mimeType: mime, data: b64in } }] }],
-              generationConfig: { responseModalities: ["IMAGE"] },
-            }),
-            signal: AbortSignal.timeout(45000),
-          });
-          if (res.ok) {
-            const data = (await res.json().catch(() => null)) as any;
-            const parts = data?.candidates?.[0]?.content?.parts ?? [];
-            const img = parts.find((x: any) => x?.inlineData?.data || x?.inline_data?.data);
-            const b64 = img?.inlineData?.data || img?.inline_data?.data;
-            if (b64) {
-              const raw = Buffer.from(b64, "base64");
-              if (raw.length > 0 && raw.length <= 8 * 1024 * 1024) return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
-            }
-            logFail("primary-edit", "no-image-part", JSON.stringify(data).slice(0, 200));
-          } else logFail("primary-edit", res.status, (await res.text().catch(() => "")).slice(0, 250));
-        } catch (e) { logFail("primary-edit", "exception", e instanceof Error ? e.message : String(e)); }
       }
       await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit unavailable; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
       return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
@@ -278,44 +250,6 @@ export async function POST(req: Request) {
         } else logFail("cloudflare-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
       } catch (e) { logFail("cloudflare-image", "exception", e instanceof Error ? e.message : String(e)); }
     }
-
-    // 1) Primary: image model on the same server-side AI key (no watermark,
-    //    no shared-network free limit). Model name stays server-side only.
-    const aiKey = process.env.AI_API_KEY;
-    if (aiKey) {
-      try {
-        const model = process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image";
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": aiKey },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: `Create an image: ${enhanced}` }] }],
-              generationConfig: { responseModalities: ["IMAGE"] },
-            }),
-            signal: AbortSignal.timeout(35000),
-          },
-        );
-        if (res.ok) {
-          const data = (await res.json().catch(() => null)) as any;
-          const parts = data?.candidates?.[0]?.content?.parts ?? [];
-          const img = parts.find((x: any) => x?.inlineData?.data || x?.inline_data?.data);
-          const b64 = img?.inlineData?.data || img?.inline_data?.data;
-          if (b64) {
-            const raw = Buffer.from(b64, "base64");
-            // Normalize to JPEG (no watermark crop needed for this provider).
-            const jpeg = await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw);
-            if (jpeg.length > 0 && jpeg.length <= 8 * 1024 * 1024) return success(jpeg, false);
-            logFail("primary-image", "oversize", `${jpeg.length}`);
-          } else logFail("primary-image", "no-image-part", JSON.stringify(data).slice(0, 200));
-        } else {
-          logFail("primary-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
-        }
-      } catch (e) {
-        logFail("primary-image", "exception", e instanceof Error ? e.message : String(e));
-      }
-    } else logFail("primary-image", "no-key");
 
     // 2) + 3) Free image service, flux then turbo. Its free tier allows
     //    ~1 image/45s per network and server egress IPs are shared, so a

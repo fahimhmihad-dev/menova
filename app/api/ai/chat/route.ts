@@ -7,13 +7,9 @@ import { logAiEvent } from "@/lib/ai-events";
 export const dynamic = "force-dynamic";
 
 /** Menova AI chat (/ai page).
- *  Text chat uses NVIDIA_API_KEY / NVIDIA_MODEL as the primary provider
- *  when configured, falling back to AI_API_KEY / AI_BASE_URL / AI_MODEL
- *  on error or rate limiting. Image requests always use the existing
- *  AI provider. Keys and provider details never reach the browser.
- *  Every successful request increments today's ai_usage counter so the
- *  UI quota bar (500/day) stays live; at 0 remaining we stop calling
- *  upstream and reply with a friendly limit message instead. */
+ *  Text chat uses NVIDIA_API_KEY / NVIDIA_MODEL; image attachments use
+ *  NVIDIA_VISION_MODEL on the same key. No other AI provider is called.
+ *  Keys and provider details never reach the browser. */
 
 interface HistoryItem { role: "user" | "assistant"; content: string }
 
@@ -133,10 +129,8 @@ export async function POST(req: Request) {
   }
 
   const before = await getAiQuota();
-  const key = process.env.AI_API_KEY;
   const nvidiaKey = process.env.NVIDIA_API_KEY;
-  // Vision stays on the existing provider; text can run on either.
-  if ((!key && !nvidiaKey) || (image && !key)) {
+  if (!nvidiaKey) {
     return NextResponse.json(
       {
         error: "ai_not_configured",
@@ -147,20 +141,19 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
-  const base = (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, "");
-  const model = process.env.AI_MODEL || "gemini-3.5-flash-lite";
-  interface ChatProvider { id: "primary" | "fallback"; base: string; key: string; model: string }
-  const fallbackProvider: ChatProvider | null = key
-    ? { id: "fallback", base, key, model }
-    : null;
-  const primaryProvider: ChatProvider | null = nvidiaKey && !image
-    ? {
-        id: "primary",
-        base: "https://integrate.api.nvidia.com/v1",
-        key: nvidiaKey,
-        model: process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
-      }
-    : null;
+  interface ChatProvider { id: "primary"; base: string; key: string; model: string }
+  const textProvider: ChatProvider = {
+    id: "primary",
+    base: "https://integrate.api.nvidia.com/v1",
+    key: nvidiaKey,
+    model: process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
+  };
+  const visionProvider: ChatProvider = {
+    id: "primary",
+    base: "https://integrate.api.nvidia.com/v1",
+    key: nvidiaKey,
+    model: process.env.NVIDIA_VISION_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  };
 
   // Live web grounding for date-sensitive questions (current PM,
   // news, prices, weather...) so answers don't go stale.
@@ -175,7 +168,7 @@ export async function POST(req: Request) {
   }
 
   let reply: string | null = null;
-  let providerUsed: "primary" | "fallback" | "none" = "none";
+  let providerUsed: "primary" | "none" = "none";
   let upstreamStatus = 0;
   let imageRejected = false;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -245,40 +238,14 @@ export async function POST(req: Request) {
     return second.text;
   }
   async function callModel(withImage: boolean): Promise<string | null> {
-    // Primary (text only): one attempt, then fall back immediately on
-    // any error/429/empty reply so users don't wait through retries.
-    if (primaryProvider && !withImage) {
-      const primary = await callModelOnce(primaryProvider, false);
-      if (primary.text) return primary.text;
-      if (!fallbackProvider) {
-        if (!primary.retryable) return null;
-        await sleep(primary.status === 429 ? 2500 : 1200);
-        const retry = await callModelOnce(primaryProvider, false);
-        return retry.text;
-      }
-      console.error("[menova-ai] primary failed, using fallback", { status: primary.status });
-    }
-    if (!fallbackProvider) return null;
-    return callProviderWithRetry(fallbackProvider, withImage);
+    return callProviderWithRetry(withImage ? visionProvider : textProvider, withImage);
   }
   reply = await callModel(Boolean(image));
   if (!reply && image && upstreamStatus !== 429) {
-    // Image rejected (format/size/model): fall back to a text reply
-    // explaining, instead of a generic failure. This text retry may
-    // use the primary provider since the image is no longer attached;
-    // rebuild it here because primaryProvider is null for image posts.
+    // Vision rejected the image (format/size/model): fall back to a
+    // text-only reply explaining, instead of a generic failure.
     imageRejected = true;
-    if (nvidiaKey && !primaryProvider) {
-      const textPrimary: ChatProvider = {
-        id: "primary",
-        base: "https://integrate.api.nvidia.com/v1",
-        key: nvidiaKey,
-        model: process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
-      };
-      const primary = await callModelOnce(textPrimary, false);
-      reply = primary.text;
-    }
-    if (!reply && fallbackProvider) reply = await callProviderWithRetry(fallbackProvider, false);
+    reply = await callProviderWithRetry(textProvider, false);
   }
 
   if (!reply) {

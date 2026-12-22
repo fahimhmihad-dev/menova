@@ -41,8 +41,8 @@ Admin login uses `ADMIN_EMAIL` + `ADMIN_PASSWORD_HASH` from env vars. In product
 | `ADMIN_SESSION_SECRET` | long random string | signs admin session cookie |
 | `EPS_BASE_URL`, `EPS_API_KEY`, `EPS_SECRET`, `EPS_MERCHANT_ID` | EPS (later) | checkout stays "coming soon" until set |
 | `EPS_SUCCESS_URL`, `EPS_FAIL_URL`, `EPS_CANCEL_URL` | EPS (later) | redirect URLs |
-| `AI_API_KEY` | OpenAI or compatible provider (optional) | Support chatbot AI answers; **server only** |
-| `AI_BASE_URL`, `AI_MODEL` | optional | default `https://api.openai.com/v1`, `gpt-4o-mini` |
+| `NVIDIA_API_KEY` | NVIDIA NIM (optional) | Menova AI chat/vision/image + support chatbot; **server only** |
+| `NVIDIA_MODEL`, `NVIDIA_VISION_MODEL` | optional | text / vision model overrides |
 
 ## EPS Payment Gateway (TODO when docs/keys arrive)
 
@@ -97,9 +97,9 @@ callback lead form when it can't answer (saved to Admin → Leads as a contact l
   site/domain, features and contact — from live site content, so admin edits reflect in
   answers. Understands English, Bangla script and Banglish keywords (dam/koto, kivabe…).
   Greeting + fallback text are editable in Admin → Settings → Support chatbot.
-- **AI layer (optional):** set `AI_API_KEY` in Vercel (any OpenAI-compatible endpoint via
-  `AI_BASE_URL` / `AI_MODEL`) and `POST /api/chat` answers with a Menova system prompt +
-  recent history, server-side only. Any AI error falls back to the built-in answers.
+- **AI layer (optional):** set `NVIDIA_API_KEY` in Vercel and `POST /api/chat` answers
+  with a Menova system prompt + recent history, server-side only. Any AI error falls
+  back to the built-in answers.
 
 ## Client portal
 Menova builds websites for clients (project-based price after contact, no
