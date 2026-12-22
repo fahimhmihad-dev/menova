@@ -15,7 +15,7 @@ import { isAttachedImageEditRequest } from "@/lib/image-intent";
  *  message thread with markdown + code copy, rounded composer.
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
-interface Msg { role: "user" | "assistant"; content: string; image?: string }
+interface Msg { role: "user" | "assistant"; content: string; image?: string; video?: string }
 interface Attachment { kind: "image" | "text"; name: string; dataUrl?: string; text?: string }
 interface Chat { id: string; title: string; messages: Msg[]; updatedAt: number }
 interface Quota { limit: number; used: number; remaining: number; resetAt: string; tracked: boolean }
@@ -284,6 +284,18 @@ function isImageGenerationRequest(text: string): boolean {
   return false;
 }
 
+/** Video-generation intent: "video banao", "make a video of a dog",
+ *  "ভিডিও বানিয়ে দাও". Excludes how/what/code questions about video. */
+function isVideoGenerationRequest(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (!t || t.length > 500) return false;
+  if (/\b(code|tutorial|how to|how do|what is|why|explain|edit|trim|compress|download)\b|কোড|কীভাবে|কেন/.test(t)
+      && !/\b(can you|could you|please)\b/.test(t)) return false;
+  const noun = /\b(video|clip|animation|reel|movie|film)\b|ভিডিও|ক্লিপ|অ্যানিমেশন/.test(t);
+  const verb = /\b(generate|create|make|animate|render|show me|give me|banaw|banao|baniye|banaiya|daw|dao)\b|বানাও|বানিয়ে|তৈরি কর|দাও/.test(t);
+  return noun && verb;
+}
+
 /** Short follow-up answer ("Casual", "red", "studio") after the
  *  assistant offered/asked about generating an image. */
 function isImageFollowUp(text: string, history: Msg[]): boolean {
@@ -321,7 +333,7 @@ function imagePromptFromContext(typed: string, history: Msg[]): string {
   return `Create a clear visual illustration/diagram of the concept explained in this conversation (visualize the main idea or analogy, with simple labels if helpful):\n${recent}\nUser request: ${typed}`;
 }
 
-type LoadingKind = "image" | "edit" | "text";
+type LoadingKind = "image" | "edit" | "text" | "video";
 interface LoadingState { label: string; kind: LoadingKind; startedAt: number }
 
 /** Contextual loading label from the request itself. */
@@ -503,7 +515,7 @@ export default function MenovaAI() {
     // (an in-flight reply must not reappear after logout/switch).
     if (userIdRef.current === uid && chatsOwnerRef.current === uid) setChats(next);
     try {
-      const slim = next.slice(0, 50).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, ...m }) => m) }));
+      const slim = next.slice(0, 50).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, video: _vid, ...m }) => m) }));
       localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
     } catch { /* ignore */ }
   }, [user?.id]);
@@ -517,7 +529,7 @@ export default function MenovaAI() {
   // so it never claims done early; completion sets it to 100%.
   useEffect(() => {
     if (!loading) return;
-    const expectedMs = loading.kind === "text" ? 18000 : 38000;
+    const expectedMs = loading.kind === "text" ? 18000 : loading.kind === "video" ? 150000 : 38000;
     const tick = () => {
       const elapsed = Date.now() - loading.startedAt;
       const pct = Math.min(92, Math.round(92 * (1 - Math.exp(-elapsed / (expectedMs / 2.2)))));
@@ -794,6 +806,58 @@ export default function MenovaAI() {
     persist(baseChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, assistant], updatedAt: Date.now() } : c)));
   }
 
+  async function generateVideo(prompt: string, displayText?: string) {
+    const userMsg: Msg = { role: "user", content: `🎬 Create a video: ${displayText ?? prompt}` };
+    let chatId = activeId;
+    let baseChats = visibleChats;
+    if (!chatId) {
+      chatId = `c${Date.now().toString(36)}`;
+      baseChats = [{ id: chatId, title: `Video: ${prompt.slice(0, 40)}`, messages: [userMsg], updatedAt: Date.now() }, ...visibleChats];
+      setActiveId(chatId);
+    } else {
+      baseChats = visibleChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c));
+    }
+    persist(baseChats);
+    setBusy(true);
+    setProgress(3);
+    setLoading({ label: "Creating video", kind: "video", startedAt: Date.now() });
+    let assistant: Msg = { role: "assistant", content: "Sorry, I could not create that video right now. Please try again in a little while." };
+    try {
+      const sb = getBrowserSupabase();
+      const { data: sessionData } = sb
+        ? await sb.auth.getSession().catch(() => ({ data: { session: null } }))
+        : { data: { session: null } };
+      const accessToken = sessionData.session?.access_token;
+      const headers = { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
+      const res = await fetch("/api/ai/video", { method: "POST", headers, body: JSON.stringify({ prompt }) });
+      const data = (await res.json().catch(() => ({}))) as { job?: string; reply?: string; error?: string };
+      if (res.status === 401 || data.error === "login_required") {
+        setBusy(false); setLoading(null); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
+      }
+      if (data.job) {
+        const deadline = Date.now() + 5 * 60 * 1000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 5000));
+          const pr = await fetch(`/api/ai/video?job=${encodeURIComponent(data.job)}`, { headers }).catch(() => null);
+          if (!pr) continue;
+          const pd = (await pr.json().catch(() => ({}))) as { status?: string; video?: string; reply?: string };
+          if (pd.status === "done" && pd.video) { assistant = { role: "assistant", content: "Here is your video 🎬", video: pd.video }; break; }
+          if (pd.status === "error") { assistant = { role: "assistant", content: pd.reply || assistant.content }; break; }
+        }
+        if (!assistant.video && assistant.content.startsWith("Sorry, I could not")) {
+          assistant = { role: "assistant", content: "The video is taking too long and timed out. Please try again with a simpler scene." };
+        }
+      } else if (data.reply) {
+        assistant = { role: "assistant", content: data.reply };
+      }
+    } catch { /* keep fallback */ }
+    setProgress(100);
+    await new Promise((r) => setTimeout(r, 500));
+    setBusy(false);
+    setLoading(null);
+    persist(baseChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, assistant], updatedAt: Date.now() } : c)));
+  }
+
   async function send(textRaw?: string) {
     const typed = (textRaw ?? input).trim();
     if (quotaOut) { setLimitOpen(true); return; }
@@ -806,6 +870,12 @@ export default function MenovaAI() {
     const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
       .map(({ image: _img, ...m }) => m);
+    if (textRaw === undefined && typed && att?.kind !== "image" && isVideoGenerationRequest(typed)) {
+      setInput("");
+      setAttachment(null);
+      await generateVideo(typed, typed);
+      return;
+    }
     const imageIntent = Boolean(typed) && att?.kind !== "image" &&
       (isImageGenerationRequest(typed) || isImageFollowUp(typed, historyMsgs));
     if (textRaw === undefined && typed && ((imageMode) || imageIntent || (att?.kind === "image" && att.dataUrl && editIntent))) {
@@ -1118,6 +1188,12 @@ export default function MenovaAI() {
                           </div>
                           <a className="maiDownload" href={m.image} download="menova-ai-image.jpg">⬇ Download image</a>
                           {sharedMsg && <span className="maiSharedMsg" role="status">{sharedMsg}</span>}
+                        </>
+                      )}
+                      {m.video && (
+                        <>
+                          <video src={m.video} controls playsInline className="maiGenVideo" />
+                          <a className="maiDownload" href={m.video} download="menova-ai-video.mp4">⬇ Download video</a>
                         </>
                       )}
                     </div>
