@@ -166,56 +166,51 @@ export async function POST(req: Request) {
     // edit model (BRIA above for background removal). Never silently
     // generate an unrelated new image instead of editing.
     if (inputImage) {
-      // Cloudflare free img2img first (Fahim's choice): real uploads work,
-      // unlike the NVIDIA Kontext preview. SD 1.5 is happiest near 512px,
-      // so resize preserving aspect (multiples of 64) before sending.
+      // Cloudflare FLUX.2 klein edit first (Fahim's choice): real uploads
+      // work via multipart input_image_0 (<512px input, 1024 output).
+      // SD1.5 img2img returned 403 (account not allowed) and NVIDIA
+      // Kontext/flux.1 returned 410 EOL (ai_events 2026-12-22), removed.
       if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
-        try {
-          const inBuf = Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64");
-          const meta = await sharp(inBuf).metadata().catch(() => null);
-          const iw = meta?.width || 512, ih = meta?.height || 512;
-          const scale = Math.min(1, 768 / Math.max(iw, ih));
-          const w = Math.max(256, Math.round(iw * scale / 64) * 64);
-          const h = Math.max(256, Math.round(ih * scale / 64) * 64);
-          const resized = await sharp(inBuf).resize(w, h, { fit: "cover" }).png().toBuffer().catch(() => inBuf);
-          const res = await fetch(
-            `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/runwayml/stable-diffusion-v1-5-img2img`,
-            {
-              method: "POST",
-              headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
-              body: JSON.stringify({ prompt: enhanced, negative_prompt: "blurry, distorted face, deformed hands, extra fingers, plastic skin, watermark, text artifacts, low quality", image_b64: resized.toString("base64"), width: w, height: h, strength: 0.55, guidance: 8, num_steps: 20, seed: seed() }),
-              signal: AbortSignal.timeout(50000),
-            },
-          );
-          if (res.ok) {
-            const raw = Buffer.from(await res.arrayBuffer());
-            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
-              return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
-            }
-            logFail("cf-img2img", "no-image", `${raw.length}`);
-          } else logFail("cf-img2img", res.status, (await res.text().catch(() => "")).slice(0, 250));
-        } catch (e) { logFail("cf-img2img", "exception", e instanceof Error ? e.message : String(e)); }
-      }
-      if (process.env.NVIDIA_API_KEY) {
-        try {
-          const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-kontext-dev", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-            body: JSON.stringify({ prompt: enhanced, image: inputImage, aspect_ratio: "match_input_image", steps: 30, cfg_scale: 3.5, seed: seed(), samples: 1 }),
-            signal: AbortSignal.timeout(50000),
-          });
-          if (res.ok) {
-            const data = (await res.json().catch(() => null)) as any;
-            const art = data?.artifacts?.[0];
-            if (art?.base64 && (!art.finishReason || art.finishReason === "SUCCESS")) {
-              const raw = Buffer.from(art.base64, "base64");
-              if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
-                return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
-              }
-            }
-            logFail("nim-kontext", "no-image", JSON.stringify(data).slice(0, 200));
-          } else logFail("nim-kontext", res.status, (await res.text().catch(() => "")).slice(0, 250));
-        } catch (e) { logFail("nim-kontext", "exception", e instanceof Error ? e.message : String(e)); }
+        const inBuf = Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64");
+        const meta = await sharp(inBuf).metadata().catch(() => null);
+        const iw = meta?.width || 512, ih = meta?.height || 512;
+        const scale = Math.min(1, 511 / Math.max(iw, ih));
+        const resized = await sharp(inBuf).resize(Math.max(64, Math.round(iw * scale)), Math.max(64, Math.round(ih * scale))).png().toBuffer().catch(() => inBuf);
+        for (const model of ["flux-2-klein-4b", "flux-2-klein-9b"]) {
+          try {
+            const form = new FormData();
+            form.append("prompt", enhanced);
+            form.append("input_image_0", new Blob([resized], { type: "image/png" }), "input.png");
+            form.append("width", "1024"); form.append("height", "1024");
+            const res = await fetch(
+              `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/${model}`,
+              { method: "POST", headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` }, body: form, signal: AbortSignal.timeout(50000) },
+            );
+            if (res.ok) {
+              const ct = res.headers.get("content-type") || "";
+              let raw: Buffer | null = null;
+              if (ct.startsWith("image/")) raw = Buffer.from(await res.arrayBuffer());
+              else { const d:any = await res.json().catch(()=>null); const b64=d?.result?.image||d?.image; if (b64) raw=Buffer.from(b64,"base64"); }
+              if (raw && raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
+                return success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw), false);
+              logFail(`cf-${model}`,"no-image",ct);
+            } else logFail(`cf-${model}`,res.status,(await res.text().catch(()=>"")).slice(0,250));
+          } catch(e){ logFail(`cf-${model}`,"exception",e instanceof Error?e.message:String(e)); }
+        }
+        // Legacy SD-family img2img fallbacks (may 403/410, logged)
+        for (const model of ["@cf/lykon/dreamshaper-8-lcm","@cf/stabilityai/stable-diffusion-xl-base-1.0"]) {
+          try {
+            const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`,
+              { method:"POST", headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,"Content-Type":"application/json"},
+                body: JSON.stringify({prompt:enhanced,negative_prompt:"blurry, distorted face, deformed hands, plastic skin, watermark",image_b64:resized.toString("base64"),width:768,height:768,strength:0.55,guidance:8,num_steps:20,seed:seed()}),
+                signal: AbortSignal.timeout(50000)});
+            if (res.ok) { const raw=Buffer.from(await res.arrayBuffer());
+              if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
+                return success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false);
+              logFail(`cf-${model.split("/").pop()}`,"no-image",`${raw.length}`);
+            } else logFail(`cf-${model.split("/").pop()}`,res.status,(await res.text().catch(()=>"")).slice(0,200));
+          } catch(e){ logFail(`cf-${model.split("/").pop()}`,"exception",e instanceof Error?e.message:String(e)); }
+        }
       }
       // Real-upload edit fallback (NVIDIA Kontext preview rejects user
       // uploads). Gated by env keys Fahim adds in Vercel; provider names
@@ -255,18 +250,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
     }
 
-    // 0) NVIDIA NIM FLUX.1-dev first (highest quality), then schnell.
+    // 0) NVIDIA NIM FLUX.3 klein first, then FLUX.2 klein-4b.
+    //    flux.1-dev/schnell/kontext returned 410 EOL 2026-12-06.
     //    Server-side only; provider name never reaches UI.
     if (process.env.NVIDIA_API_KEY) {
       for (const cfg of [
-        { model: "flux.1-dev", steps: 50, cfg_scale: 5, timeout: 55000 },
-        { model: "flux.1-schnell", steps: 4, cfg_scale: 0, timeout: 45000 },
+        { model: "flux-3-image-klein", steps: 16, cfg_scale: 3.5, timeout: 55000 },
+        { model: "flux.2-klein-4b", steps: 4, cfg_scale: 1, timeout: 45000 },
       ]) {
         try {
           const res = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${cfg.model}`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-            body: JSON.stringify({ prompt: enhanced, mode: "base", width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, seed: seed(), samples: 1 }),
+            body: JSON.stringify({ prompt: enhanced, width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, seed: seed(), samples: 1 }),
             signal: AbortSignal.timeout(cfg.timeout),
           });
           if (res.ok) {
