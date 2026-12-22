@@ -9,6 +9,7 @@ import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
 import { useBotCheck } from "@/components/BotCheck";
 import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
 import { isAttachedImageEditRequest } from "@/lib/image-intent";
+import { parseResizeRequest, resizeImageClient, type ResizeRequest } from "@/lib/image-resize";
 
 /** Menova AI (/ai) — ChatGPT-style chat interface in Menova branding.
  *  Sidebar (new chat, localStorage history, live daily quota widget),
@@ -752,6 +753,33 @@ export default function MenovaAI() {
     ));
   }
 
+  /** Pure resize on canvas — never the AI edit engine, which would
+   *  regenerate the picture and garble its text. Original pixels and
+   *  lettering are preserved; extra space is padded (blurred copy). */
+  async function resizeImageLocal(src: string, req: ResizeRequest, typed: string) {
+    const userMsg: Msg = { role: "user", content: `🎨 Resize image: ${typed}`, image: src };
+    let chatId = activeId;
+    let baseChats = visibleChats;
+    if (!chatId) {
+      chatId = `c${Date.now().toString(36)}`;
+      baseChats = [{ id: chatId, title: `Resize: ${req.label}`, messages: [userMsg], updatedAt: Date.now() }, ...visibleChats];
+      setActiveId(chatId);
+    } else {
+      baseChats = visibleChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c));
+    }
+    persist(baseChats);
+    setBusy(true);
+    let assistant: Msg;
+    try {
+      const out = await resizeImageClient(src, req.ratio, req.size);
+      assistant = { role: "assistant", content: `Here is your resized image (${req.label} · ${out.width}×${out.height}) 🎨`, image: out.image };
+    } catch {
+      assistant = { role: "assistant", content: "Sorry, I could not resize that image. Please try attaching it again." };
+    }
+    setBusy(false);
+    persist(baseChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, assistant], updatedAt: Date.now() } : c)));
+  }
+
   async function generateImage(prompt: string, editImage?: string, displayText?: string) {
     const userMsg: Msg = { role: "user", content: editImage ? `🎨 Edit image: ${displayText ?? prompt}` : `🎨 Create an image: ${displayText ?? prompt}`, ...(editImage ? { image: editImage } : {}) };
     let chatId = activeId;
@@ -875,6 +903,24 @@ export default function MenovaAI() {
     const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
       .map(({ image: _img, ...m }) => m);
+    // Pure resize ("16:9", "resize to 9:16", "ছবিটা 16:9 করো") with an
+    // attached image — or referring to the last image in this chat —
+    // is canvas geometry only. It must never reach the AI edit
+    // engine, which regenerates the picture and garbles its text.
+    const resizeReq = textRaw === undefined && typed ? parseResizeRequest(typed) : null;
+    if (resizeReq) {
+      const lastImage = [...(visibleChats.find((c) => c.id === activeId)?.messages || [])]
+        .reverse().find((m) => m.image)?.image;
+      const src = att?.kind === "image" && att.dataUrl ? att.dataUrl : lastImage;
+      if (src) {
+        setInput("");
+        setImageMode(false);
+        setVideoMode(false);
+        setAttachment(null);
+        await resizeImageLocal(src, resizeReq, typed);
+        return;
+      }
+    }
     if (textRaw === undefined && typed && att?.kind !== "image" && (videoMode || isVideoGenerationRequest(typed))) {
       setInput("");
       setVideoMode(false);
@@ -1380,7 +1426,9 @@ export default function MenovaAI() {
           onClose={() => setEditorSrc(null)}
           onEdit={(instruction, image) => {
             setEditorSrc(null);
-            void generateImage(instruction, image);
+            const req = parseResizeRequest(instruction);
+            if (req) void resizeImageLocal(image, req, instruction);
+            else void generateImage(instruction, image);
           }}
           onResize={(image, label) => {
             setEditorSrc(null);

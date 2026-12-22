@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { parseResizeRequest, resizeImageClient } from "@/lib/image-resize";
 
 /** Full-screen editor for a generated image (ChatGPT-style):
  *  Markup brush, Comment pins, Remove BG, Erase mask, Resize,
@@ -156,8 +157,27 @@ export default function ImageEditor({
   }
 
   async function submit(instructionOverride?: string) {
-    const parts: string[] = [];
     const typed = (instructionOverride ?? instruction).trim();
+    // Pure resize ("16:9", "resize to 9:16") is geometry, not an AI
+    // edit — sending it to the edit model regenerates the picture
+    // and garbles its text. Do it on canvas from the original pixels.
+    const resizeReq = strokes.length === 0 && pins.length === 0 ? parseResizeRequest(typed) : null;
+    if (resizeReq) {
+      setBusyLocal(true);
+      try {
+        const out = await resizeImageClient(src, resizeReq.ratio, resizeReq.size);
+        onResize(out.image, `${resizeReq.label} · ${out.width}×${out.height}`);
+      } catch { setNotice("Could not resize this image."); }
+      finally { setBusyLocal(false); }
+      return;
+    }
+    // Resize tool open + send pressed with nothing typed = apply the
+    // selected aspect/size instead of an empty AI edit.
+    if (!typed && tool === "resize" && strokes.length === 0 && pins.length === 0) {
+      await applyResize();
+      return;
+    }
+    const parts: string[] = [];
     if (typed) parts.push(typed);
     if (strokes.some((s) => s.tool === "erase"))
       parts.push("Remove/erase everything covered by the red marked areas and fill naturally.");
@@ -179,30 +199,13 @@ export default function ImageEditor({
   }
 
   async function applyResize() {
+    // Canvas pad-fit from the original pixels (see lib/image-resize):
+    // whole image preserved, no AI regeneration, text stays intact.
     setBusyLocal(true);
     try {
-      const img = await loadImage(src);
-      const srcRatio = img.naturalWidth / img.naturalHeight;
-      const ratio = aspect ?? srcRatio;
-      let cropW = img.naturalWidth;
-      let cropH = img.naturalHeight;
-      if (srcRatio > ratio) cropW = Math.round(img.naturalHeight * ratio);
-      else cropH = Math.round(img.naturalWidth / ratio);
-      const outW = ratio >= 1 ? size : Math.round(size * ratio);
-      const outH = ratio >= 1 ? Math.round(size / ratio) : size;
-      const canvas = document.createElement("canvas");
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("canvas");
-      ctx.drawImage(
-        img,
-        Math.round((img.naturalWidth - cropW) / 2),
-        Math.round((img.naturalHeight - cropH) / 2),
-        cropW, cropH, 0, 0, outW, outH,
-      );
+      const out = await resizeImageClient(src, aspect, size);
       const label = ASPECTS.find((a) => a.ratio === aspect)?.label || "Original";
-      onResize(canvas.toDataURL("image/jpeg", 0.92), `${label} · ${outW}×${outH}`);
+      onResize(out.image, `${label} · ${out.width}×${out.height}`);
     } catch {
       setNotice("Could not resize this image.");
     } finally {
