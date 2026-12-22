@@ -184,6 +184,21 @@ function Markdown({ text }: { text: string }) {
   return <div className="maiMd">{blocks}</div>;
 }
 
+type LoadingKind = "image" | "edit" | "text";
+interface LoadingState { label: string; kind: LoadingKind; startedAt: number }
+
+/** Contextual loading label from the request itself. */
+function loadingLabelFor(text: string, hasImage: boolean): string {
+  const t = text.toLowerCase();
+  if (hasImage) return "Looking at your image";
+  if (/\b(fix|debug|error|bug|not working|broken)\b|ঠিক কর|ভুল/.test(t) && /code|function|script|html|css|javascript|python|error|bug|কোড/.test(t)) return "Fixing code";
+  if (/\b(code|function|script|html|css|javascript|typescript|python|react|next\.js|api|algorithm|program)\b|কোড/.test(t)) return "Writing code";
+  if (/\b(solve|math|integral|derivative|equation|calculate|algebra|geometry|trigonometry|probability)\b|গণিত|সমীকরণ|সমাধান|যোগ|বিয়োগ|গুণ|ভাগ/.test(t) || /[0-9]+\s*[+\-*/^=]\s*[0-9]+/.test(t)) return "Solving";
+  if (/\b(write|essay|caption|letter|email|post|story|poem|translate|translation|rewrite|summar)/.test(t) || /লিখ|অনুবাদ|ক্যাপশন/.test(t)) return "Writing";
+  if (/\b(search|latest|current|today|news|price|who is|when|where)\b|খবর|দাম|কে|কখন/.test(t)) return "Thinking";
+  return "Thinking";
+}
+
 /* ---------- main component ---------- */
 
 export default function MenovaAI() {
@@ -192,6 +207,8 @@ export default function MenovaAI() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState<LoadingState | null>(null);
+  const [progress, setProgress] = useState(0);
   const [streaming, setStreaming] = useState<string | null>(null);
   const [quota, setQuota] = useState<Quota | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -248,6 +265,8 @@ export default function MenovaAI() {
     setAttachError("");
     setInput("");
     setStreaming(null);
+    setLoading(null);
+    setProgress(0);
     setImageMode(false);
     setPlusOpen(false);
     setSidebarOpen(false);
@@ -352,6 +371,21 @@ export default function MenovaAI() {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, streaming, busy]);
+
+  // Estimated progress: eases toward ~90% and slows right down there,
+  // so it never claims done early; completion sets it to 100%.
+  useEffect(() => {
+    if (!loading) return;
+    const expectedMs = loading.kind === "text" ? 18000 : 38000;
+    const tick = () => {
+      const elapsed = Date.now() - loading.startedAt;
+      const pct = Math.min(92, Math.round(92 * (1 - Math.exp(-elapsed / (expectedMs / 2.2)))));
+      setProgress((prev) => Math.max(prev, Math.max(3, pct)));
+    };
+    tick();
+    const t = setInterval(tick, 240);
+    return () => clearInterval(t);
+  }, [loading]);
 
   function newChat() {
     setActiveId(null);
@@ -547,6 +581,8 @@ export default function MenovaAI() {
     }
     persist(baseChats);
     setBusy(true);
+    setProgress(3);
+    setLoading({ label: editImage ? "Editing image" : "Creating image", kind: editImage ? "edit" : "image", startedAt: Date.now() });
     let assistant: Msg = { role: "assistant", content: "Sorry, I could not create that image right now. Please try again in a little while." };
     try {
       const sb = getBrowserSupabase();
@@ -562,7 +598,7 @@ export default function MenovaAI() {
       const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; reply?: string; quota?: Quota; error?: string };
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
-        setBusy(false); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
+        setBusy(false); setLoading(null); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
       }
       if (data.image && data.cropped) {
         assistant = { role: "assistant", content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨", image: data.image };
@@ -584,7 +620,10 @@ export default function MenovaAI() {
     } catch {
       /* keep fallback message */
     }
+    setProgress(100);
+    await new Promise((r) => setTimeout(r, 500));
     setBusy(false);
+    setLoading(null);
     persist(baseChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, assistant], updatedAt: Date.now() } : c)));
   }
 
@@ -635,6 +674,8 @@ export default function MenovaAI() {
     }
     persist(baseChats);
     setBusy(true);
+    setProgress(3);
+    setLoading({ label: loadingLabelFor(text, att?.kind === "image"), kind: "text", startedAt: Date.now() });
     setStreaming(null);
 
     let reply = "";
@@ -681,6 +722,7 @@ export default function MenovaAI() {
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false);
+        setLoading(null);
         setUser(null);
         persist(visibleChats);
         setActiveId(activeId);
@@ -691,7 +733,9 @@ export default function MenovaAI() {
     } catch {
       reply = "Sorry, there was a connection problem. Please try again.";
     }
+    setProgress(100);
     setBusy(false);
+    setLoading(null);
 
     // Typewriter reveal so it feels like streaming.
     const words = reply.split(/(?<=\s)/);
@@ -886,11 +930,21 @@ export default function MenovaAI() {
                   </div>
                 ),
               )}
-              {busy && (
+              {busy && loading && (
                 <div className="maiRow assistant">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/brand/icon.webp" alt="" width={30} height={30} className="maiAvatar" />
-                  <div className="maiTyping" aria-label="Menova AI is typing"><i /><i /><i /></div>
+                  {loading.kind === "text" ? (
+                    <div className="maiLoadingText" role="status" aria-label={`${loading.label}…`}>
+                      <span className="maiLoadingLabel">{loading.label}<span className="maiLoadingDots"><i /><i /><i /></span></span>
+                      {progress >= 35 && <span className="maiProgressPill">{progress}%</span>}
+                    </div>
+                  ) : (
+                    <div className="maiImageLoading" role="status" aria-label={`${loading.label}… ${progress}%`}>
+                      <span className="maiImageLoadingLabel">{loading.label}<span className="maiLoadingDots"><i /><i /><i /></span></span>
+                      <span className="maiProgressPill">{progress}%</span>
+                    </div>
+                  )}
                 </div>
               )}
               {streaming !== null && (
