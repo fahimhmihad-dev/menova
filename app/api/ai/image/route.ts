@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
 import { logAiEvent } from "@/lib/ai-events";
+import { enhanceImagePrompt } from "@/lib/image-prompt";
 
 /** The upstream free tier stamps a small provider watermark in the
  *  bottom-right corner even with nologo=true. Crop the bottom strip
@@ -107,21 +108,7 @@ export async function POST(req: Request) {
 
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
-  // Art-director prompt training (Fahim): concise quality directives,
-  // style-aware so posters/products/art don't get forced into photos.
-  const isPoster = /poster|banner|flyer|thumbnail|cover|advertis|ad creative|social media post|facebook post/i.test(prompt);
-  const isProduct = /product|packshot|ecommerce|e-commerce|shop|gadget|bottle|watch|shoe|bag|perfume/i.test(prompt);
-  const stylized = /cartoon|anime|illustrat|logo|icon|pixel|watercolou?r|sketch|drawing|painting|3d render|vector|emoji|sticker/i.test(prompt);
-  const qualityCore = "masterpiece, professional art direction, cinematic composition, sharp focus, intricate rich detail, flawless anatomy, clean edges, no watermark, no artifacts, no distorted shapes, no blur";
-  const enhanced = inputImage
-    ? `${prompt}. Edit only what was requested; preserve the person's identity, face, pose and overall composition unless asked to change them. Photorealistic result, natural lighting and shadows, accurate anatomy and hands, realistic skin and textures, no plastic skin, no distorted hands or faces, accurate readable text, ${qualityCore}`
-    : isPoster
-      ? `${prompt}, professional poster design by an expert graphic designer, strong visual hierarchy, bold balanced composition, accurate spelled readable text, crisp typography, vibrant but tasteful colours, print-ready quality, ${qualityCore}`
-      : isProduct
-        ? `${prompt}, professional product photography, studio lighting with soft natural shadows, realistic materials and reflections, clean premium background, sharp commercial advertising quality, accurate label text, ${qualityCore}`
-        : stylized
-          ? `${prompt}, professional digital art, highly detailed, clean composition, rich colours, sharp linework, ${qualityCore}`
-          : `${prompt}, photorealistic professional photography, natural lighting and realistic shadows, accurate anatomy and hands, realistic skin texture (no plastic skin), true-to-life colours, shallow depth of field where suitable, ultra detailed, 8k quality, ${qualityCore}`;
+  const enhanced = enhanceImagePrompt(prompt, Boolean(inputImage));
   const pollUrl = (model: string) =>
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];
