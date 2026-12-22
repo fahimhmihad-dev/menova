@@ -228,7 +228,7 @@ export default function MenovaAI() {
   const visibleLibrary = authChecked && user && chatsOwner === user.id ? library : [];
   const active = visibleChats.find((c) => c.id === activeId) || null;
   const messages = active?.messages || [];
-  const quotaOut = quota !== null && quota.remaining <= 0;
+  const quotaOut = false;
   const firstName = user
     ? (user.name || "").trim().split(/\s+/)[0].replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'-]/g, "")
     : "";
@@ -564,9 +564,6 @@ export default function MenovaAI() {
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
       }
-      if (data.error === "quota_exhausted") {
-        setBusy(false); limitShownRef.current = true; setLimitOpen(true); persist(visibleChats); setActiveId(activeId); return;
-      }
       if (data.image && data.cropped) {
         assistant = { role: "assistant", content: "Here is your image 🎨", image: data.image };
       } else if (data.image) {
@@ -689,14 +686,6 @@ export default function MenovaAI() {
         openAuth("login");
         return;
       }
-      if (data.error === "quota_exhausted") {
-        setBusy(false);
-        limitShownRef.current = true;
-        setLimitOpen(true);
-        persist(visibleChats);
-        setActiveId(activeId);
-        return;
-      }
       reply = data.error === "rate_limited" ? "Please wait a few seconds, then send your message again." : data.reply || "Sorry, no reply was received. Please try again.";
     } catch {
       reply = "Sorry, there was a connection problem. Please try again.";
@@ -724,7 +713,7 @@ export default function MenovaAI() {
     );
   }
 
-  const quotaPct = quota ? Math.round((quota.remaining / quota.limit) * 100) : 100;
+  const quotaPct = 100;
 
   return (
     <div className="maiWrap">
@@ -771,7 +760,7 @@ export default function MenovaAI() {
         <div className="maiQuota">
           <div className="maiQuotaRow">
             <span className="maiQuotaLabel">Public quota</span>
-            <strong>{quota ? `${quota.remaining} / ${quota.limit} left` : "… / 500 left"}</strong>
+            <strong>Unlimited</strong>
           </div>
           <div className="maiQuotaBar" role="progressbar" aria-valuenow={quotaPct} aria-valuemin={0} aria-valuemax={100}>
             <i style={{ width: `${quotaPct}%` }} className={quotaPct <= 10 ? "low" : ""} />
@@ -779,14 +768,14 @@ export default function MenovaAI() {
           <p>
             {quotaOut
               ? "Today's public quota is used up — it resets at midnight."
-              : `Shared by everyone — ${quota?.limit ?? 500} free messages a day in total, not per user. Resets at midnight.`}
+              : "Free and unlimited for everyone."}
           </p>
         </div>
 
         <div className="maiSideAuth">
           {authChecked && !user && (
             <>
-              <p>Log in to start chatting. The public quota above is shared by everyone.</p>
+              <p>Log in to start chatting. Free and unlimited.</p>
               <div className="maiSideAuthBtns">
                 <button type="button" className="maiBtnDark" onClick={() => openAuth("login")}>Log in</button>
                 <button type="button" className="maiBtnLight" onClick={() => openAuth("signup")}>Sign up</button>
@@ -824,7 +813,7 @@ export default function MenovaAI() {
               <div className="maiModelMenu">
                 <div className="maiModelItem on">
                   <b>Menova AI</b>
-                  <small>Fast and free — 500 shared messages a day</small>
+                  <small>Fast, free and unlimited</small>
                 </div>
                 <div className="maiModelItem disabled">
                   <b>Menova AI Pro</b>
@@ -833,8 +822,8 @@ export default function MenovaAI() {
               </div>
             )}
           </div>
-          <span className="maiQuotaPill" title="Public quota shared by everyone — resets at midnight">
-            <span className="maiQuotaLabel">Public quota</span><b>{quota ? `${quota.remaining} / ${quota.limit} left` : "… / 500 left"}</b>
+          <span className="maiQuotaPill" title="Free and unlimited">
+            <span className="maiQuotaLabel">Public quota</span><b>Unlimited</b>
           </span>
           {authChecked && !user && (
             <span className="maiTopAuth">
@@ -917,7 +906,7 @@ export default function MenovaAI() {
         <div className="maiComposerWrap">
           {quotaOut && (
             <p className="maiLimitNote">
-              Today's public quota (500 shared messages) is used up. It resets at midnight — please come back then.
+              
             </p>
           )}
           {imageMode && (
@@ -1004,8 +993,8 @@ export default function MenovaAI() {
             </button>
           </div>
           <p className="maiDisclaimer">
-            Menova AI can make mistakes — please verify important information. Public quota is shared by all users and resets at midnight.
-            {quota && !quota.tracked ? " Quota count is an estimate." : ""}
+            Menova AI can make mistakes — please verify important information. Free and unlimited for everyone.
+            
           </p>
         </div>
       </main>
@@ -1039,19 +1028,6 @@ export default function MenovaAI() {
           </div>
         </div>
       )}
-      {limitOpen && (
-        <div className="maiAuthOverlay" role="alertdialog" aria-modal="true" aria-label="Daily Public Free Limit Ended" onClick={() => setLimitOpen(false)}>
-          <div className="maiAuthCard maiLimitCard" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="maiAuthClose" aria-label="Close" onClick={() => setLimitOpen(false)}>✕</button>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/brand/icon.webp" alt="Menova" width={52} height={52} className="maiAuthLogo" />
-            <h2>Daily Public Free Limit Ended</h2>
-            <p className="maiAuthSub">Come back tomorrow — the free quota resets at midnight.</p>
-            <p className="maiAuthQuota">Public quota today: 0/500 left — shared by everyone.</p>
-            <button type="button" className="maiAuthContinue maiLimitOk" onClick={() => setLimitOpen(false)}>OK</button>
-          </div>
-        </div>
-      )}
       {authMode && (
         <div className="maiAuthOverlay" role="dialog" aria-modal="true" aria-label={authMode === "login" ? "Log in to Menova AI" : "Create your Menova AI account"} onClick={() => setAuthMode(null)}>
           <div className="maiAuthCard" onClick={(e) => e.stopPropagation()}>
@@ -1076,7 +1052,7 @@ export default function MenovaAI() {
                 ? <>Don&apos;t have an account? <button type="button" onClick={() => { setAuthMode("signup"); setAuthError(""); setAuthNotice(""); }}>Sign up</button></>
                 : <>Already have an account? <button type="button" onClick={() => { setAuthMode("login"); setAuthError(""); setAuthNotice(""); }}>Log in</button></>}
             </p>
-            <p className="maiAuthQuota">Public quota today: {quota ? `${quota.remaining}/${quota.limit} left` : "…/500 left"} — shared by everyone, resets at midnight.</p>
+            <p className="maiAuthQuota">Free and unlimited for everyone.</p>
           </div>
         </div>
       )}

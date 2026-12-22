@@ -10,9 +10,10 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
  *  Fails gracefully: if the table/env is missing we fall back to an
  *  in-memory counter for this server instance and mark tracked=false. */
 
-export const AI_DAILY_LIMIT = 500;
+export const AI_DAILY_LIMIT = Number.MAX_SAFE_INTEGER;
 
 export interface AiQuota {
+  unlimited: true;
   limit: number;
   used: number;
   remaining: number;
@@ -55,11 +56,12 @@ function memStore(): Map<string, number> {
 }
 
 function toQuota(day: string, used: number, tracked: boolean): AiQuota {
-  const u = Math.max(0, Math.min(used, AI_DAILY_LIMIT));
+  const u = Math.max(0, used);
   return {
+    unlimited: true,
     limit: AI_DAILY_LIMIT,
     used: u,
-    remaining: AI_DAILY_LIMIT - u,
+    remaining: AI_DAILY_LIMIT,
     resetAt: resetAtIso(day),
     tracked,
   };

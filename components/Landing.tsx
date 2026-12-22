@@ -55,8 +55,8 @@ const T = {
     svChecks: ["Design confirmed", "Payment gateway connected", "Delivery service active", "Price confirmed"],
     svProduct: "Premium Panjabi", svOrderOk: "Order confirmed", svAddCart: "Add to cart",
     hvSale: "Eid Collection 2026", hvOff: "Up to 30% off — cash on delivery", hvShop: "Shop now", hvOrder: "Order Now", hvNewOrder: "New order received", hvPaid: "bKash payment successful", hvDelivery: "Pathao delivery booked", hvSales: "Today's sales", hvJustNow: "Just now", hvStore: "Rongdhonu Fashion",
-    aiNav: "Menova AI", aiEyebrow: "MENOVA AI — FREE", aiH: "Try our Menova AI", aiS: "Ask anything — business ideas, Facebook captions, product descriptions, translation and code help. Free for everyone, with a shared public quota of 500 messages a day.",
-    aiCta: "Chat with Menova AI", aiQuota: "Public quota today", aiLeft: "left", aiShared: "Shared by everyone · resets at midnight",
+    aiNav: "Menova AI", aiEyebrow: "MENOVA AI — FREE", aiH: "Try our Menova AI", aiS: "Ask anything — business ideas, Facebook captions, product descriptions, translation and code help. Free for everyone, unlimited for everyone.",
+    aiCta: "Chat with Menova AI", aiQuota: "Quota", aiLeft: "", aiShared: "Free and unlimited for everyone",
     aiQ: "Give me an online business idea on a small budget", aiA: "Start with one product people already buy every month, sell it through a Facebook page, and take orders with bKash and cash on delivery…" },
   bn: { home: "হোম", pricing: "প্যাকেজ", websites: "ওয়েবসাইট", landing: "ল্যান্ডিং পেজ", custom: "কাস্টম সাইট", about: "আমাদের সম্পর্কে", contact: "যোগাযোগ", login: "লগইন",
     stepsH: "অনলাইন স্টোর চালুর সহজ ধাপ", stepsS: "কোডিং জানা লাগবে না। কয়েক ধাপেই স্টোর তৈরি, কাস্টমাইজ ও বড় করুন।",
@@ -70,8 +70,8 @@ const T = {
     svChecks: ["ডিজাইন নিশ্চিত হয়েছে", "পেমেন্ট গেটওয়ে সংযুক্ত", "ডেলিভারি সার্ভিস চালু", "দাম নিশ্চিত হয়েছে"],
     svProduct: "প্রিমিয়াম পাঞ্জাবি", svOrderOk: "অর্ডার নিশ্চিত হয়েছে", svAddCart: "কার্টে যোগ করুন",
     hvSale: "ঈদ কালেকশন ২০২৬", hvOff: "৩০% পর্যন্ত ছাড় — ক্যাশ অন ডেলিভারি", hvShop: "কিনুন", hvOrder: "অর্ডার করুন", hvNewOrder: "নতুন অর্ডার এসেছে", hvPaid: "বিকাশ পেমেন্ট সফল", hvDelivery: "পাঠাও ডেলিভারি বুক হয়েছে", hvSales: "আজকের বিক্রি", hvJustNow: "এইমাত্র", hvStore: "রংধনু ফ্যাশন",
-    aiNav: "Menova AI", aiEyebrow: "MENOVA AI — ফ্রি", aiH: "আমাদের Menova AI ব্যবহার করে দেখুন", aiS: "যেকোনো কিছু জিজ্ঞাসা করুন — ব্যবসার আইডিয়া, ফেসবুক ক্যাপশন, প্রোডাক্টের বর্ণনা, অনুবাদ ও কোডের সাহায্য। সবার জন্য ফ্রি, প্রতিদিন মোট ৫০০ মেসেজের পাবলিক কোটা।",
-    aiCta: "Menova AI-এর সাথে চ্যাট করুন", aiQuota: "আজকের পাবলিক কোটা", aiLeft: "বাকি", aiShared: "সবাই মিলে ব্যবহার করে · মধ্যরাতে রিসেট হয়",
+    aiNav: "Menova AI", aiEyebrow: "MENOVA AI — ফ্রি", aiH: "আমাদের Menova AI ব্যবহার করে দেখুন", aiS: "যেকোনো কিছু জিজ্ঞাসা করুন — ব্যবসার আইডিয়া, ফেসবুক ক্যাপশন, প্রোডাক্টের বর্ণনা, অনুবাদ ও কোডের সাহায্য। সবার জন্য ফ্রি, সবার জন্য আনলিমিটেড।",
+    aiCta: "Menova AI-এর সাথে চ্যাট করুন", aiQuota: "কোটা", aiLeft: "", aiShared: "সবার জন্য ফ্রি ও আনলিমিটেড",
     aiQ: "ছোট বাজেটে একটি অনলাইন ব্যবসার আইডিয়া দিন", aiA: "মানুষ প্রতি মাসে কেনে এমন একটি প্রোডাক্ট দিয়ে শুরু করুন, ফেসবুক পেজ থেকে বিক্রি করুন, বিকাশ ও ক্যাশ অন ডেলিভারিতে অর্ডার নিন…" },
 } as const;
 
@@ -339,7 +339,7 @@ export default function Landing({ initial }: { initial: SiteContent }) {
             <p>{t.aiS}</p>
             <div className="aiPromoActions">
               <a className="btn btnAccent btnLg" href="/ai">{t.aiCta} →</a>
-              <span className="aiQuotaPill"><span className="aiQuotaLabel">{t.aiQuota}</span><b>{aiQuota ? `${aiQuota.remaining} / ${aiQuota.limit}` : "… / 500"} {t.aiLeft}</b></span>
+              <span className="aiQuotaPill"><span className="aiQuotaLabel">{t.aiQuota}</span><b>Unlimited</b></span>
             </div>
             <p className="aiPromoNote">{t.aiShared}</p>
           </div>

@@ -101,17 +101,6 @@ export async function POST(req: Request) {
     );
   }
 
-  const before = await getAiQuota();
-  if (before.remaining <= 0) {
-    return NextResponse.json(
-      {
-        error: "quota_exhausted",
-        reply: "Sorry! Today's Menova AI free quota (500 messages) is used up. Please try again tomorrow — the quota resets every day.",
-        quota: before,
-      },
-      { status: 429 },
-    );
-  }
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
   const pollUrl = (model: string) =>
@@ -158,6 +147,32 @@ export async function POST(req: Request) {
           } else logFail("cloudflare-image", "no-image", JSON.stringify(data).slice(0, 200));
         } else logFail("cloudflare-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
       } catch (e) { logFail("cloudflare-image", "exception", e instanceof Error ? e.message : String(e)); }
+    }
+
+    // 0b) NVIDIA NIM FLUX.1-schnell when NVIDIA_API_KEY configured.
+    //     Server-side only; provider name never reaches UI.
+    if (process.env.NVIDIA_API_KEY) {
+      try {
+        const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
+          body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 4, cfg_scale: 0, seed: seed(), samples: 1 }),
+          signal: AbortSignal.timeout(45000),
+        });
+        if (res.ok) {
+          const data = (await res.json().catch(() => null)) as any;
+          const art = data?.artifacts?.[0];
+          const b64 = art?.base64;
+          if (b64 && (!art.finishReason || art.finishReason === "SUCCESS")) {
+            const raw = Buffer.from(b64, "base64");
+            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+              const jpeg = await sharp(raw).jpeg({ quality: 90 }).toBuffer().catch(() => raw);
+              return success(jpeg, false);
+            }
+            logFail("nim-image", "bad-image", `${raw.length}`);
+          } else logFail("nim-image", "no-image", JSON.stringify(data).slice(0, 200));
+        } else logFail("nim-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
+      } catch (e) { logFail("nim-image", "exception", e instanceof Error ? e.message : String(e)); }
     }
 
     // 1) Primary: image model on the same server-side AI key (no watermark,

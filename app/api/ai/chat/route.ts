@@ -121,20 +121,7 @@ export async function POST(req: Request) {
     );
   }
 
-  // Quota gate: don't burn an upstream request we know will fail.
   const before = await getAiQuota();
-  if (before.remaining <= 0) {
-    return NextResponse.json(
-      {
-        error: "quota_exhausted",
-        reply:
-          "Sorry! Today's Menova AI free quota (500 messages) is used up. Please try again tomorrow — the quota resets every day. For anything urgent, call Menova: +8809678932287",
-        quota: before,
-      },
-      { status: 429 },
-    );
-  }
-
   const key = process.env.AI_API_KEY;
   const nvidiaKey = process.env.NVIDIA_API_KEY;
   // Vision stays on the existing provider; text can run on either.
@@ -289,14 +276,12 @@ export async function POST(req: Request) {
     const quota = await getAiQuota();
     return NextResponse.json(
       {
-        error: upstreamStatus === 429 ? "quota_exhausted" : "ai_unavailable",
+        error: "ai_unavailable",
         reply:
-          upstreamStatus === 429
-            ? "Sorry! Today's free AI quota is used up. Please try again tomorrow."
-            : "Sorry, Menova AI cannot reply right now. Please try again in a little while.",
+"Sorry, Menova AI is busy right now. Please try again in a little while.",
         quota,
       },
-      { status: upstreamStatus === 429 ? 429 : 502, headers: { "x-menova-provider": providerUsed } },
+      { status: 502, headers: { "x-menova-provider": providerUsed } },
     );
   }
 
