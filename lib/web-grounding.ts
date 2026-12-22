@@ -11,9 +11,9 @@ const CURRENT_PATTERNS: RegExp[] = [
   /\b(prime minister|president|chief adviser|minister|government|election|parliament|pm)\b/i,
   /\b(news|headline|weather|temperature|forecast|price|rate|exchange|dollar|gold|bitcoin|btc|ethereum|eth|crypto|score|match result|won|winner|champion)\b/i,
   // Banglish
-  /\b(ekhon|ajke|ajker|bortoman|bartaman|shesh|sorbo?shesh|khabar|khobor|dam koto|abohawa|prodhan montri|rashtropoti|nirbachon|sorkar|sonar dam|dollarer dam)\b/i,
+  /\b(ekhon|ajke|ajker|bortoman|bartaman|shesh|sorbo?shesh|khabar|khobor|dam koto|abohawa|tapmatra|brishti|prodhan montri|rashtropoti|nirbachon|sorkar|sonar dam|dollarer dam)\b/i,
   // Bangla script
-  /(এখন|আজকে|আজকের|বর্তমান|সর্বশেষ|খবর|দাম কত|আবহাওয়া|প্রধানমন্ত্রী|রাষ্ট্রপতি|নির্বাচন|সরকার|কে জিত|সোনার দাম|ডলারের দাম|বিটকয়েন)/,
+  /(এখন|আজকে|আজকের|বর্তমান|সর্বশেষ|খবর|দাম কত|আবহাওয়া|তাপমাত্রা|বৃষ্টি|প্রধানমন্ত্রী|রাষ্ট্রপতি|নির্বাচন|সরকার|কে জিত|সোনার দাম|ডলারের দাম|বিটকয়েন)/,
 ];
 
 export function needsWebGrounding(message: string): boolean {
@@ -280,7 +280,8 @@ How to answer (strict):
 - Start current-fact answers with a date line when useful, e.g. "As of ${today}, ...".
 - Search results and live facts below OVERRIDE your training data. If a snippet names a person as the current holder of an office, answer that name directly and confidently — do not hedge with older interim/caretaker arrangements.
 - Mention a source name only naturally and briefly (e.g. "(source: Wikipedia)"), never URLs or bracketed result numbers.
-- For prices, give the exact live figure first, then the 24h change; do not invent or round to a different number.`;
+- For prices, give the exact live figure first, then the 24h change; do not invent or round to a different number.
+- NEVER say you don't have live/real-time access, can't browse, or ask the user for their city/location for weather — if no city is named, assume Dhaka, Bangladesh and answer for Dhaka.`;
   if (!results.length && !facts.length) {
     return `\n\nCurrent date (Asia/Dhaka): ${today}. The user's question is date-sensitive but live lookup returned nothing.${rules}\n- Clearly note the information may be outdated; do not present old facts as current.`;
   }

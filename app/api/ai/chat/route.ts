@@ -3,6 +3,7 @@ import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
 import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday } from "@/lib/web-grounding";
 import { logAiEvent } from "@/lib/ai-events";
+import { isWeatherQuestion, weatherReply } from "@/lib/weather";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -135,6 +136,19 @@ export async function POST(req: Request) {
       },
       { status: 429 },
     );
+  }
+
+  // Live weather: answered directly with real data (Open-Meteo,
+  // no key). No city named -> Dhaka, Bangladesh. Never reply
+  // "I don't have live access" to a weather question.
+  if (!image && isWeatherQuestion(message)) {
+    const weather = await weatherReply(message).catch(() => null);
+    if (weather) {
+      const quota = await incrementAiUsage();
+      await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: "primary", success: true, error: "live weather", latencyMs: Date.now() - startedAt });
+      return NextResponse.json({ reply: weather, quota }, { headers: { "x-menova-provider": "primary" } });
+    }
+    // Fetch failed: fall through to the model chain with grounding.
   }
 
   const before = await getAiQuota();
