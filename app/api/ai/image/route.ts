@@ -112,7 +112,7 @@ export async function POST(req: Request) {
   const isPoster = /poster|banner|flyer|thumbnail|cover|advertis|ad creative|social media post|facebook post/i.test(prompt);
   const isProduct = /product|packshot|ecommerce|e-commerce|shop|gadget|bottle|watch|shoe|bag|perfume/i.test(prompt);
   const stylized = /cartoon|anime|illustrat|logo|icon|pixel|watercolou?r|sketch|drawing|painting|3d render|vector|emoji|sticker/i.test(prompt);
-  const qualityCore = "professional art direction, balanced composition, sharp focus, rich detail, clean edges, no watermark, no artifacts, no distorted shapes";
+  const qualityCore = "masterpiece, professional art direction, cinematic composition, sharp focus, intricate rich detail, flawless anatomy, clean edges, no watermark, no artifacts, no distorted shapes, no blur";
   const enhanced = inputImage
     ? `${prompt}. Edit only what was requested; preserve the person's identity, face, pose and overall composition unless asked to change them. Photorealistic result, natural lighting and shadows, accurate anatomy and hands, realistic skin and textures, no plastic skin, no distorted hands or faces, accurate readable text, ${qualityCore}`
     : isPoster
@@ -124,8 +124,11 @@ export async function POST(req: Request) {
           : `${prompt}, photorealistic professional photography, natural lighting and realistic shadows, accurate anatomy and hands, realistic skin texture (no plastic skin), true-to-life colours, shallow depth of field where suitable, ultra detailed, 8k quality, ${qualityCore}`;
   const pollUrl = (model: string) =>
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  const logFail = (provider: string, status: unknown, detail = "") =>
+  const attempts: string[] = [];
+  const logFail = (provider: string, status: unknown, detail = "") => {
+    attempts.push(`${provider}:${status}${detail ? " " + detail.slice(0, 120) : ""}`);
     console.error(`[menova-ai-image] ${provider} failed status=${status} ${detail}`.slice(0, 400));
+  };
 
   async function success(buf: Buffer, crop: boolean) {
     let out: Buffer = buf;
@@ -134,11 +137,31 @@ export async function POST(req: Request) {
       try { out = await cropWatermark(buf); wasCropped = true; } catch { wasCropped = false; }
     }
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, latencyMs: Date.now() - startedAt });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: attempts.length ? `attempts: ${attempts.join(" | ")}`.slice(0,900) : undefined, latencyMs: Date.now() - startedAt });
     return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, quota });
   }
 
+  async function successPng(buf: Buffer) {
+    const quota = await incrementAiUsage();
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: attempts.length ? `attempts: ${attempts.join(" | ")}`.slice(0,900) : undefined, latencyMs: Date.now() - startedAt });
+    return NextResponse.json({ image: `data:image/png;base64,${buf.toString("base64")}`, cropped: true, quota });
+  }
+
   try {
+    // Background removal special case
+    if (inputImage && /remove (the )?background|background remove|transparent background|bg remove/i.test(prompt)) {
+      const b64in = inputImage.slice(inputImage.indexOf(",") + 1);
+      if (process.env.BRIA_API_TOKEN) {
+        try {
+          const res = await fetch("https://engine.prod.bria-api.com/v2/image/edit/remove_background", { method: "POST", headers: { "Content-Type": "application/json", api_token: process.env.BRIA_API_TOKEN }, body: JSON.stringify({ image: b64in, sync: true }), signal: AbortSignal.timeout(45000) });
+          if (res.ok) { const d:any = await res.json().catch(()=>null); const url = d?.result?.image_url || d?.result?.url || d?.image_url;
+            if (url) { const ir = await fetch(url); if (ir.ok) return successPng(Buffer.from(await ir.arrayBuffer())); }
+            logFail("bria-rmbg","no-url",JSON.stringify(d).slice(0,150));
+          } else logFail("bria-rmbg",res.status,(await res.text().catch(()=>"")).slice(0,200));
+        } catch(e){ logFail("bria-rmbg","exception",e instanceof Error?e.message:String(e)); }
+      } else logFail("bria-rmbg","no-token");
+      // fall through to edit models with explicit transparent instruction
+    }
     // Edit path: attached image + edit request. Identity-preserving edit
     // model first, then multimodal image model. Never silently generate
     // an unrelated new image instead of editing.
@@ -192,7 +215,7 @@ export async function POST(req: Request) {
           } else logFail("primary-edit", res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail("primary-edit", "exception", e instanceof Error ? e.message : String(e)); }
       }
-      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: "image edit unavailable", latencyMs: Date.now() - startedAt });
+      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit unavailable; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
       return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
     }
 
@@ -200,14 +223,14 @@ export async function POST(req: Request) {
     //    Server-side only; provider name never reaches UI.
     if (process.env.NVIDIA_API_KEY) {
       for (const cfg of [
-        { model: "flux.1-dev", steps: 35, cfg_scale: 3.5, timeout: 50000 },
+        { model: "flux.1-dev", steps: 50, cfg_scale: 5, timeout: 55000 },
         { model: "flux.1-schnell", steps: 4, cfg_scale: 0, timeout: 45000 },
       ]) {
         try {
           const res = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${cfg.model}`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-            body: JSON.stringify({ prompt: enhanced, width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, seed: seed(), samples: 1 }),
+            body: JSON.stringify({ prompt: enhanced, mode: "base", width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, seed: seed(), samples: 1 }),
             signal: AbortSignal.timeout(cfg.timeout),
           });
           if (res.ok) {
