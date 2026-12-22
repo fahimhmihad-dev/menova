@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
+import { logAiEvent } from "@/lib/ai-events";
 
 /** The upstream free tier stamps a small provider watermark in the
  *  bottom-right corner even with nologo=true. Crop the bottom strip
@@ -69,12 +70,14 @@ export async function POST(req: Request) {
   const token = authHeader.toLowerCase().startsWith("bearer ")
     ? authHeader.slice(7).trim()
     : "";
+  const startedAt = Date.now();
   const sb = getSupabase();
   let userId = "";
+  let userEmail = "";
   if (token && sb) {
     try {
       const { data, error } = await sb.auth.getUser(token);
-      if (!error && data?.user?.id) userId = data.user.id;
+      if (!error && data?.user?.id) { userId = data.user.id; userEmail = data.user.email || ""; }
     } catch {
       userId = "";
     }
@@ -115,6 +118,7 @@ export async function POST(req: Request) {
       try { out = await cropWatermark(buf); wasCropped = true; } catch { wasCropped = false; }
     }
     const quota = await incrementAiUsage();
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, latencyMs: Date.now() - startedAt });
     return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, quota });
   }
 
@@ -261,6 +265,7 @@ export async function POST(req: Request) {
     //    Quota is only counted by the client-confirmed success path below
     //    via a follow-up call is complex; count once here as before.
     const quota = await incrementAiUsage();
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "fallback", success: true, error: "server providers busy; browser fallback used", latencyMs: Date.now() - startedAt });
     return NextResponse.json({
       image: pollUrl(""),
       fallbackUrls: [pollUrl("flux"), pollUrl("turbo"), pollUrl("")],
@@ -268,6 +273,7 @@ export async function POST(req: Request) {
       quota,
     });
   } catch {
+    await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: "image generation failed", latencyMs: Date.now() - startedAt });
     return NextResponse.json(
       {
         error: "image_unavailable",

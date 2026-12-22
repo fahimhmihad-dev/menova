@@ -7,9 +7,10 @@ import PasswordInput from "@/components/PasswordInput";
 import BrandLoader, { BrandSpinner } from "@/components/BrandLoader";
 import AdminClients from "@/components/AdminClients";
 import AdminInvoice from "@/components/AdminInvoice";
+import AdminAi from "@/components/AdminAi";
 import ThemeToggle from "@/components/ThemeToggle";
 
-type Tab = "overview" | "clients" | "hero" | "about" | "pricing" | "faq" | "footer" | "leads" | "invoice" | "settings";
+type Tab = "overview" | "clients" | "hero" | "about" | "pricing" | "faq" | "footer" | "leads" | "invoice" | "ai" | "settings";
 
 export default function Admin() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -72,7 +73,7 @@ export default function Admin() {
   const c = content;
   const set = (fn: (draft: SiteContent) => void) => { const d = structuredClone(c); fn(d); setContent(d); };
 
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["clients", "Clients"], ["hero", "Hero & Stats"], ["about", "About Us"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["invoice", "Invoice"], ["settings", "Settings"]];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["clients", "Clients"], ["hero", "Hero & Stats"], ["about", "About Us"], ["pricing", "Packages"], ["faq", "FAQ"], ["footer", "Footer & Company"], ["leads", `Leads (${leads.length})`], ["invoice", "Invoice"], ["ai", "Menova AI"], ["settings", "Settings"]];
 
   return (
     <div className="adminWrap" style={{ ["--accent" as string]: c.brand.accent }}>
@@ -216,6 +217,8 @@ export default function Admin() {
           </div>)}</div>}
 
         {tab === "invoice" && <AdminInvoice />}
+
+        {tab === "ai" && <AdminAi />}
 
         {tab === "settings" && <div className="adminCard"><h2>Site settings</h2>
           <label>Brand name<input value={c.brand.name} onChange={(e) => set((d) => { d.brand.name = e.target.value; })} /></label>

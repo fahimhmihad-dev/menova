@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
 import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday } from "@/lib/web-grounding";
+import { logAiEvent } from "@/lib/ai-events";
 
 export const dynamic = "force-dynamic";
 
@@ -63,12 +64,14 @@ export async function POST(req: Request) {
   const token = authHeader.toLowerCase().startsWith("bearer ")
     ? authHeader.slice(7).trim()
     : "";
+  const startedAt = Date.now();
   const sb = getSupabase();
   let userId = "";
+  let userEmail = "";
   if (token && sb) {
     try {
       const { data, error } = await sb.auth.getUser(token);
-      if (!error && data?.user?.id) userId = data.user.id;
+      if (!error && data?.user?.id) { userId = data.user.id; userEmail = data.user.email || ""; }
     } catch {
       userId = "";
     }
@@ -273,6 +276,7 @@ export async function POST(req: Request) {
   if (!reply) {
     // Upstream daily limit hit (429) or transient failure: don't
     // increment our counter, tell the user plainly.
+    await logAiEvent({ userId, userEmail, kind: "error", prompt: message, provider: providerUsed, success: false, error: `chat failed status=${upstreamStatus || "network"}`, latencyMs: Date.now() - startedAt });
     const quota = await getAiQuota();
     return NextResponse.json(
       {
@@ -286,6 +290,7 @@ export async function POST(req: Request) {
   }
 
   const quota = await incrementAiUsage();
+  await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: providerUsed, success: true, error: imageRejected ? "attached image could not be processed" : "", latencyMs: Date.now() - startedAt });
   console.log("[menova-ai] reply served", { provider: providerUsed });
   return NextResponse.json(
     { reply: cleanGroundedReply(reply), quota },
