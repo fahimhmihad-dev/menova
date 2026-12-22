@@ -8,8 +8,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /** Menova AI chat (/ai page).
- *  Text chat uses NVIDIA_API_KEY / NVIDIA_MODEL; image attachments use
- *  NVIDIA_VISION_MODEL on the same key. No other AI provider is called.
+ *  Text chat: Gemini primary (AI_API_KEY / AI_BASE_URL / AI_MODEL,
+ *  Google AI Studio OpenAI-compatible, default gemini-2.5-flash —
+ *  restored 2026-12-22 for Bangla quality), NVIDIA chain as fallback.
+ *  Vision: Gemini first, then NVIDIA_VISION_MODEL.
  *  Keys and provider details never reach the browser. */
 
 interface HistoryItem { role: "user" | "assistant"; content: string }
@@ -136,8 +138,9 @@ export async function POST(req: Request) {
   }
 
   const before = await getAiQuota();
+  const geminiKey = process.env.AI_API_KEY;
   const nvidiaKey = process.env.NVIDIA_API_KEY;
-  if (!nvidiaKey) {
+  if (!geminiKey && !nvidiaKey) {
     return NextResponse.json(
       {
         error: "ai_not_configured",
@@ -150,22 +153,24 @@ export async function POST(req: Request) {
   }
   interface ChatProvider { id: "primary" | "fallback"; label: string; base: string; key: string; model: string; timeoutMs: number }
   const nvidiaBase = "https://integrate.api.nvidia.com/v1";
+  const geminiBase = (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, "");
+  const geminiModel = process.env.AI_MODEL || "gemini-2.5-flash";
   // Bounded fallback chain: a slow/hung model must never stack
-  // retries past the browser/function limit (~60s). Worst case
-  // 25s + 15s + 15s = 55s, then a clean error to the client.
+  // retries past the browser/function limit (~60s). Gemini primary
+  // (best Bangla), then NVIDIA models. Worst case
+  // 20s + 15s + 10s + 10s = 55s, then a clean error to the client.
   const textProviders: ChatProvider[] = ([
-    { id: "primary", label: "primary", base: nvidiaBase, key: nvidiaKey, model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash", timeoutMs: 25000 },
-    { id: "fallback", label: "fallback-1", base: nvidiaBase, key: nvidiaKey, model: "nvidia/nemotron-3.5-lightning-30b-a3b", timeoutMs: 15000 },
-    { id: "fallback", label: "fallback-2", base: nvidiaBase, key: nvidiaKey, model: "meta/llama-3.3-70b-instruct", timeoutMs: 15000 },
-  ] as ChatProvider[]).filter((p, i, arr) => arr.findIndex((q) => q.model === p.model) === i);
-  const visionProvider: ChatProvider = {
-    id: "primary",
-    label: "vision",
-    base: nvidiaBase,
-    key: nvidiaKey,
-    model: process.env.NVIDIA_VISION_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    timeoutMs: 25000,
-  };
+    ...(geminiKey ? [{ id: "primary", label: "primary", base: geminiBase, key: geminiKey, model: geminiModel, timeoutMs: 20000 }] : []),
+    ...(nvidiaKey ? [
+      { id: geminiKey ? "fallback" : "primary", label: "fallback-1", base: nvidiaBase, key: nvidiaKey, model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash", timeoutMs: 15000 },
+      { id: "fallback", label: "fallback-2", base: nvidiaBase, key: nvidiaKey, model: "nvidia/nemotron-3.5-lightning-30b-a3b", timeoutMs: 10000 },
+      { id: "fallback", label: "fallback-3", base: nvidiaBase, key: nvidiaKey, model: "meta/llama-3.3-70b-instruct", timeoutMs: 10000 },
+    ] : []),
+  ] as ChatProvider[]).filter((p, i, arr) => arr.findIndex((q) => q.base === p.base && q.model === p.model) === i);
+  const visionProviders: ChatProvider[] = ([
+    ...(geminiKey ? [{ id: "primary", label: "vision", base: geminiBase, key: geminiKey, model: geminiModel, timeoutMs: 20000 }] : []),
+    ...(nvidiaKey ? [{ id: geminiKey ? "fallback" : "primary", label: "vision-fallback", base: nvidiaBase, key: nvidiaKey, model: process.env.NVIDIA_VISION_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b", timeoutMs: 15000 }] : []),
+  ] as ChatProvider[]);
 
   // Live web grounding for date-sensitive questions (current PM,
   // news, prices, weather...) so answers don't go stale.
@@ -248,19 +253,25 @@ export async function POST(req: Request) {
     }
   }
   async function callTextChain(): Promise<string | null> {
-    for (const provider of textProviders) {
+    for (let i = 0; i < textProviders.length; i++) {
+      const provider = textProviders[i];
       const result = await callModelOnce(provider, false);
       if (result.text) return result.text;
       console.error("[menova-ai] model failed, trying next", { label: provider.label, model: provider.model, status: result.status });
       // Auth/config errors (401/403) will fail on every model with
-      // the same key — stop instead of burning the whole budget.
-      if (result.status === 401 || result.status === 403) break;
+      // the same key — skip those, but still try other providers.
+      if (result.status === 401 || result.status === 403) {
+        while (i + 1 < textProviders.length && textProviders[i + 1].key === provider.key) i++;
+      }
     }
     return null;
   }
   if (image) {
-    const vision = await callModelOnce(visionProvider, true);
-    reply = vision.text;
+    for (const vp of visionProviders) {
+      const vision = await callModelOnce(vp, true);
+      reply = vision.text;
+      if (reply) break;
+    }
     if (!reply) {
       // Vision failed/rejected the image: text-only reply explaining,
       // via the bounded text chain, instead of a generic failure.

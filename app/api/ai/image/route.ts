@@ -233,6 +233,30 @@ export async function POST(req: Request) {
           } else logFail("edit-api", res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail("edit-api", "exception", e instanceof Error ? e.message : String(e)); }
       }
+      // Optional Gemini image-edit fallback (only if AI_API_KEY set);
+      // primary edit stays Cloudflare above. Provider name never in UI.
+      if (process.env.AI_API_KEY) {
+        try {
+          const mime = inputImage.slice(5, inputImage.indexOf(";")) || "image/png";
+          const imgModel = process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image";
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.AI_API_KEY },
+            body: JSON.stringify({ contents: [{ parts: [{ text: enhanced }, { inlineData: { mimeType: mime, data: inputImage.slice(inputImage.indexOf(",") + 1) } }] }], generationConfig: { responseModalities: ["IMAGE"] } }),
+            signal: AbortSignal.timeout(30000),
+          });
+          if (res.ok) {
+            const d:any = await res.json().catch(()=>null);
+            const parts = d?.candidates?.[0]?.content?.parts || [];
+            const b64 = parts.find((x:any)=>x?.inlineData?.data)?.inlineData?.data;
+            if (b64) { const raw=Buffer.from(b64,"base64");
+              if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
+                return success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false);
+              logFail("edit-fallback","bad-image",`${raw.length}`);
+            } else logFail("edit-fallback","no-image",JSON.stringify(d).slice(0,200));
+          } else logFail("edit-fallback",res.status,(await res.text().catch(()=>"")).slice(0,250));
+        } catch(e){ logFail("edit-fallback","exception",e instanceof Error?e.message:String(e)); }
+      }
       const flagged = /flagged|safety|nsfw|content[_ -]?(filter|policy|moderation)|moderation|blocked|inappropriate|nudity|explicit/i.test(attempts.join(" | "));
       await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit ${flagged ? "flagged" : "unavailable"}; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
       if (flagged) {

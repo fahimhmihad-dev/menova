@@ -7,9 +7,9 @@ export const dynamic = "force-dynamic";
 
 /** Menova Support chat.
  *  Layer 1: built-in knowledge answers (always works, no key needed).
- *  Layer 2: if NVIDIA_API_KEY is set in Vercel env, the NVIDIA chat
- *  endpoint answers with a Menova system prompt; any error falls
- *  back to layer 1. The key never reaches the browser.
+ *  Layer 2: Gemini primary (AI_API_KEY / AI_BASE_URL / AI_MODEL,
+ *  default gemini-2.5-flash — best Bangla), NVIDIA fallback; any
+ *  error falls back to layer 1. Keys never reach the browser.
  *  Lead capture: when the customer shares a Bangladeshi phone number in
  *  the chat, the lead is saved server-side to public.leads
  *  (kind='chatbot') BEFORE any "received" confirmation is sent — the AI
@@ -18,10 +18,11 @@ export const dynamic = "force-dynamic";
 interface HistoryItem { role: "user" | "assistant"; content: string }
 
 async function aiAnswer(message: string, history: HistoryItem[], prompt: string): Promise<string | null> {
-  const key = process.env.NVIDIA_API_KEY;
-  if (!key) return null;
-  const base = "https://integrate.api.nvidia.com/v1";
-  const model = process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash";
+  const providers = [
+    ...(process.env.AI_API_KEY ? [{ key: process.env.AI_API_KEY, base: (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, ""), model: process.env.AI_MODEL || "gemini-2.5-flash" }] : []),
+    ...(process.env.NVIDIA_API_KEY ? [{ key: process.env.NVIDIA_API_KEY, base: "https://integrate.api.nvidia.com/v1", model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash" }] : []),
+  ];
+  for (const { key, base, model } of providers) {
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",
@@ -36,15 +37,17 @@ async function aiAnswer(message: string, history: HistoryItem[], prompt: string)
           { role: "user", content: message },
         ],
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(12000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) continue;
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const text = data.choices?.[0]?.message?.content?.trim();
-    return text || null;
+    if (text) return text;
   } catch {
-    return null;
+    // try next provider
   }
+  }
+  return null;
 }
 
 function confirmation(lead: ExtractedChatLead, updated: boolean): string {
