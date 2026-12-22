@@ -9,7 +9,7 @@ import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
 import { useBotCheck } from "@/components/BotCheck";
 import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
 import { isAttachedImageEditRequest } from "@/lib/image-intent";
-import { parseResizeRequest, resizeImageClient, type ResizeRequest } from "@/lib/image-resize";
+import { fitImageAspectClient, outpaintInstruction, parseResizeRequest } from "@/lib/image-resize";
 import { loadChatImages, pruneChatImages, saveChatImages } from "@/lib/chat-image-store";
 
 /** Menova AI (/ai) — ChatGPT-style chat interface in Menova branding.
@@ -808,42 +808,6 @@ export default function MenovaAI() {
     } catch { /* cancelled */ }
   }
 
-  function appendAssistantImage(content: string, image: string) {
-    if (!activeId) return;
-    persist(visibleChats.map((c) =>
-      c.id === activeId
-        ? { ...c, messages: [...c.messages, { role: "assistant" as const, content, image }], updatedAt: Date.now() }
-        : c,
-    ));
-  }
-
-  /** Pure resize on canvas — never the AI edit engine, which would
-   *  regenerate the picture and garble its text. Original pixels and
-   *  lettering are preserved; extra space is padded (blurred copy). */
-  async function resizeImageLocal(src: string, req: ResizeRequest, typed: string) {
-    const userMsg: Msg = { role: "user", content: `🎨 Resize image: ${typed}`, image: src };
-    let chatId = activeId;
-    let baseChats = visibleChats;
-    if (!chatId) {
-      chatId = `c${Date.now().toString(36)}`;
-      baseChats = [{ id: chatId, title: `Resize: ${req.label}`, messages: [userMsg], updatedAt: Date.now() }, ...visibleChats];
-      setActiveId(chatId);
-    } else {
-      baseChats = visibleChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c));
-    }
-    persist(baseChats);
-    setBusy(true);
-    let assistant: Msg;
-    try {
-      const out = await resizeImageClient(src, req.ratio, req.size);
-      assistant = { role: "assistant", content: `Here is your resized image (${req.label} · ${out.width}×${out.height}) 🎨`, image: out.image };
-    } catch {
-      assistant = { role: "assistant", content: "Sorry, I could not resize that image. Please try attaching it again." };
-    }
-    setBusy(false);
-    persist(baseChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, assistant], updatedAt: Date.now() } : c)));
-  }
-
   async function generateImage(prompt: string, editImage?: string, displayText?: string) {
     const userMsg: Msg = { role: "user", content: editImage ? `🎨 Edit image: ${displayText ?? prompt}` : `🎨 Create an image: ${displayText ?? prompt}`, ...(editImage ? { image: editImage } : {}) };
     let chatId = activeId;
@@ -871,7 +835,7 @@ export default function MenovaAI() {
         headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
         body: JSON.stringify({ prompt, ...(editImage ? { image: editImage } : {}) }),
       });
-      const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; reply?: string; quota?: Quota; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; aspect?: { label: string; ratio: number; width: number; height: number } | null; reply?: string; quota?: Quota; error?: string };
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false); setLoading(null); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
@@ -887,6 +851,11 @@ export default function MenovaAI() {
         for (let i = 0; i < urls.length && !cleanImage; i++) {
           if (i > 0) await new Promise((r) => setTimeout(r, 12000));
           cleanImage = await cropGeneratedImage(urls[i]);
+        }
+        // Watermark-strip crop shifts the ratio (1280x720 -> 1280x666);
+        // cover-crop back to the exact requested aspect (e.g. 16:9).
+        if (cleanImage && data.aspect?.ratio) {
+          try { cleanImage = (await fitImageAspectClient(cleanImage, data.aspect.ratio, Math.max(data.aspect.width, data.aspect.height))).image; } catch { /* keep cropped image */ }
         }
         if (cleanImage) assistant = { role: "assistant", content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨", image: cleanImage };
         else if (data.reply) assistant = { role: "assistant", content: data.reply };
@@ -967,10 +936,11 @@ export default function MenovaAI() {
     const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
       .map(({ image: _img, imageId: _iid, video: _vid, ...m }) => m);
-    // Pure resize ("16:9", "resize to 9:16", "ছবিটা 16:9 করো") with an
-    // attached image — or referring to the last image in this chat —
-    // is canvas geometry only. It must never reach the AI edit
-    // engine, which regenerates the picture and garbles its text.
+    // Pure aspect/size request ("16:9", "resize to 9:16",
+    // "ছবিটা 16:9 করো") on an attached image — or the last image in
+    // this chat — goes to the AI edit engine as an outpaint to the
+    // exact size, scene filling the frame. No blurred border /
+    // letterbox / plain crop (user correction 2026-12-22).
     const resizeReq = textRaw === undefined && typed ? parseResizeRequest(typed) : null;
     if (resizeReq) {
       const lastImage = [...(visibleChats.find((c) => c.id === activeId)?.messages || [])]
@@ -981,7 +951,7 @@ export default function MenovaAI() {
         setImageMode(false);
         setVideoMode(false);
         setAttachment(null);
-        await resizeImageLocal(src, resizeReq, typed);
+        await generateImage(outpaintInstruction(resizeReq, typed), src, typed);
         return;
       }
     }
@@ -1491,12 +1461,8 @@ export default function MenovaAI() {
           onEdit={(instruction, image) => {
             setEditorSrc(null);
             const req = parseResizeRequest(instruction);
-            if (req) void resizeImageLocal(image, req, instruction);
+            if (req) void generateImage(outpaintInstruction(req, instruction), image, instruction);
             else void generateImage(instruction, image);
-          }}
-          onResize={(image, label) => {
-            setEditorSrc(null);
-            appendAssistantImage(`Here is your resized image (${label}) 🎨`, image);
           }}
         />
       )}

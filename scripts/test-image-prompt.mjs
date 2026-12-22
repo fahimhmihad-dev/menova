@@ -24,7 +24,7 @@ const checks=[
  ["graph of sinx",/white background/,/photorealistic professional/],
  ["logo for shop",/flat vector/,/photorealistic/],
  ["anime girl",/anime/,/photorealistic professional/],
- ["poster text Sale",/exact accurate/,null],
+ ["poster text Sale",/ONLY this exact text.*"Sale"/,/absolutely no text/],
  ["create a image of a dog",/candid natural photograph.*whole animal fully visible.*35mm.*no extreme close-up.*no glossy AI look/,/studio portrait photography|professional wildlife/],
  ["a woman smiling in a park",/candid natural photograph.*35mm.*no studio portrait/,/shallow depth of field, ultra detailed/],
  ["a red car on road",/candid natural photograph.*full subject visible.*35mm/,/ultra detailed/],

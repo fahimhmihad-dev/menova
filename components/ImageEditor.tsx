@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { parseResizeRequest, resizeImageClient } from "@/lib/image-resize";
+import { outpaintInstruction } from "@/lib/image-resize";
 
 /** Full-screen editor for a generated image (ChatGPT-style):
  *  Markup brush, Comment pins, Remove BG, Erase mask, Resize,
@@ -36,14 +36,13 @@ export default function ImageEditor({
   src,
   onClose,
   onEdit,
-  onResize,
 }: {
   src: string;
   onClose: () => void;
-  /** instruction + image (markup/mask composited when drawn) */
+  /** instruction + image (markup/mask composited when drawn).
+   *  Resize also goes through here: AI outpaint to the exact size,
+   *  scene filling the frame — no blurred border/letterbox. */
   onEdit: (instruction: string, image: string) => void;
-  /** client-side resized image, appended as a new message */
-  onResize: (image: string, label: string) => void;
 }) {
   const [tool, setTool] = useState<Tool>(null);
   const [instruction, setInstruction] = useState("");
@@ -158,19 +157,8 @@ export default function ImageEditor({
 
   async function submit(instructionOverride?: string) {
     const typed = (instructionOverride ?? instruction).trim();
-    // Pure resize ("16:9", "resize to 9:16") is geometry, not an AI
-    // edit — sending it to the edit model regenerates the picture
-    // and garbles its text. Do it on canvas from the original pixels.
-    const resizeReq = strokes.length === 0 && pins.length === 0 ? parseResizeRequest(typed) : null;
-    if (resizeReq) {
-      setBusyLocal(true);
-      try {
-        const out = await resizeImageClient(src, resizeReq.ratio, resizeReq.size);
-        onResize(out.image, `${resizeReq.label} · ${out.width}×${out.height}`);
-      } catch { setNotice("Could not resize this image."); }
-      finally { setBusyLocal(false); }
-      return;
-    }
+    // A typed aspect ("16:9") is handled by the parent as an AI
+    // outpaint to that exact size — no border/pad/crop resizing.
     // Resize tool open + send pressed with nothing typed = apply the
     // selected aspect/size instead of an empty AI edit.
     if (!typed && tool === "resize" && strokes.length === 0 && pins.length === 0) {
@@ -199,13 +187,18 @@ export default function ImageEditor({
   }
 
   async function applyResize() {
-    // Canvas pad-fit from the original pixels (see lib/image-resize):
-    // whole image preserved, no AI regeneration, text stays intact.
+    // AI outpaint/regeneration to the exact selected size, scene
+    // filling the whole frame — no blurred border, letterbox or
+    // plain crop (user correction 2026-12-22).
     setBusyLocal(true);
     try {
-      const out = await resizeImageClient(src, aspect, size);
       const label = ASPECTS.find((a) => a.ratio === aspect)?.label || "Original";
-      onResize(out.image, `${label} · ${out.width}×${out.height}`);
+      let ratio = aspect;
+      if (ratio === null) {
+        const img = await loadImage(src);
+        ratio = img.naturalWidth / img.naturalHeight;
+      }
+      onEdit(outpaintInstruction({ label, ratio, size }, ""), src);
     } catch {
       setNotice("Could not resize this image.");
     } finally {

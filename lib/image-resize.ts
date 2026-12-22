@@ -1,14 +1,16 @@
-/** Pure client-side image resize.
+/** Aspect/size requests on an EXISTING image.
  *
- *  Resizing must NEVER go through the AI edit engine: an AI model
- *  regenerates the picture and garbles any text in it (2026-12-22:
- *  "16:9" turned a thumbnail into nonsense lettering). A resize is
- *  just geometry, so it is done on a canvas from the original
- *  pixels. The whole original image is kept (contain) and the extra
- *  space for the new aspect ratio is padded with a blurred, scaled
- *  copy of the same image — nothing is cropped off, so text at the
- *  edges survives intact.
+ *  User correction 2026-12-22: border add/remove resizing is
+ *  "faltu" — no blurred padding, no letterbox, no plain crop. When
+ *  an aspect/size is requested on an existing image, the AI edit
+ *  engine regenerates/outpaints it to that exact size, extending
+ *  the scene so it fills the whole frame edge to edge. This module
+ *  only DETECTS a pure aspect request and builds the outpaint
+ *  instruction; generation with an aspect is likewise exact-size
+ *  (lib/image-aspect.ts + the image route's provider dimensions).
  */
+
+import { parseRequestedAspect } from "./image-aspect";
 
 export interface ResizeRequest {
   label: string;
@@ -110,21 +112,21 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Resize on canvas only — no AI, no network. Whole original image is
- * preserved (contain); padding is a blurred cover copy of the same
- * image so the result looks intentional instead of letterboxed.
- * Returns a JPEG data URL plus the output dimensions.
+ * Cover-crop to an exact aspect ratio (fills the frame, centre crop).
+ * Used for GENERATED images delivered through the browser fallback:
+ * the watermark strip crop changes the ratio (1280x720 -> 1280x666),
+ * so this restores the exact requested 16:9 with the scene filling
+ * the frame. Never use for an aspect request on a user's existing
+ * image — that goes to the AI outpaint edit (outpaintInstruction).
  */
-export async function resizeImageClient(
+export async function fitImageAspectClient(
   src: string,
-  ratio: number | null,
-  size = 1024,
+  ratio: number,
+  size = 1280,
 ): Promise<{ image: string; width: number; height: number }> {
   const img = await loadImage(src);
-  const srcRatio = img.naturalWidth / img.naturalHeight;
-  const r = ratio ?? srcRatio;
-  const outW = r >= 1 ? size : Math.max(64, Math.round(size * r));
-  const outH = r >= 1 ? Math.max(64, Math.round(size / r)) : size;
+  const outW = ratio >= 1 ? size : Math.max(64, Math.round(size * ratio));
+  const outH = ratio >= 1 ? Math.max(64, Math.round(size / ratio)) : size;
   const canvas = document.createElement("canvas");
   canvas.width = outW;
   canvas.height = outH;
@@ -132,21 +134,44 @@ export async function resizeImageClient(
   if (!ctx) throw new Error("canvas unavailable");
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-
-  if (Math.abs(srcRatio - r) > 0.01) {
-    // Pad background: cover-fit copy, blurred + slightly darkened.
-    const coverScale = Math.max(outW / img.naturalWidth, outH / img.naturalHeight) * 1.08;
-    const bw = img.naturalWidth * coverScale;
-    const bh = img.naturalHeight * coverScale;
-    ctx.save();
-    try { ctx.filter = "blur(28px) brightness(0.82)"; } catch { /* older canvas */ }
-    ctx.drawImage(img, (outW - bw) / 2, (outH - bh) / 2, bw, bh);
-    ctx.restore();
-  }
-  // Foreground: the untouched original, fully visible.
-  const fitScale = Math.min(outW / img.naturalWidth, outH / img.naturalHeight);
-  const fw = Math.round(img.naturalWidth * fitScale);
-  const fh = Math.round(img.naturalHeight * fitScale);
-  ctx.drawImage(img, Math.round((outW - fw) / 2), Math.round((outH - fh) / 2), fw, fh);
+  const scale = Math.max(outW / img.naturalWidth, outH / img.naturalHeight);
+  const dw = img.naturalWidth * scale;
+  const dh = img.naturalHeight * scale;
+  ctx.drawImage(img, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
   return { image: canvas.toDataURL("image/jpeg", 0.92), width: outW, height: outH };
+}
+
+/**
+ * Instruction sent to the AI edit engine for a pure aspect/size
+ * request on an existing image: outpaint/regenerate to the exact
+ * dimensions, scene filling the frame, NO border/padding/letterbox.
+ * Explicit WxH in the text lets the server parse the exact output
+ * size (lib/image-aspect.ts) and pass it to providers.
+ */
+export function outpaintInstruction(req: ResizeRequest, typed: string): string {
+  const ratio = req.ratio ?? 1;
+  // Canonical size for a bare ratio (16:9 -> 1280x720); an explicit
+  // pixel size / long edge from the user wins ("16:9 1920px").
+  const canonical = parseRequestedAspect(typed);
+  let width: number;
+  let height: number;
+  if (req.label.includes("×")) {
+    width = Math.round(ratio >= 1 ? req.size : req.size * ratio);
+    height = Math.round(ratio >= 1 ? req.size / ratio : req.size);
+  } else if (req.size !== 1024) {
+    width = Math.round(ratio >= 1 ? req.size : req.size * ratio);
+    height = Math.round(ratio >= 1 ? req.size / ratio : req.size);
+  } else if (canonical) {
+    width = canonical.width;
+    height = canonical.height;
+  } else {
+    width = Math.round(ratio >= 1 ? 1024 : 1024 * ratio);
+    height = Math.round(ratio >= 1 ? 1024 / ratio : 1024);
+  }
+  return (
+    `Outpaint and regenerate this image to exactly ${width}x${height} (${req.label}). ` +
+    "Extend and continue the existing scene naturally so it fills the entire frame edge to edge. " +
+    "No blurred border, no letterbox bars, no padding, no frame, no empty margins. " +
+    "Keep the same subject, people, composition, colours and style; preserve any existing text exactly as written and add no new text."
+  );
 }

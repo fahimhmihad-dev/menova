@@ -6,6 +6,7 @@ import { logAiEvent } from "@/lib/ai-events";
 import { enhanceImagePrompt } from "@/lib/image-prompt";
 import { planImageRequest, detectImageLanguage, qualityControlImage, isBusyPlaceholder, qcLogLine } from "@/lib/image-orchestrator";
 import { needsEnglishTranslation, translateBanglaInstruction } from "@/lib/image-intent";
+import { parseRequestedAspect } from "@/lib/image-aspect";
 
 /**
  * Bangla/Banglish image instructions are translated to English
@@ -143,12 +144,21 @@ export async function POST(req: Request) {
   // English instruction for the models; original kept for logging/UI.
   const englishPrompt = await translateInstruction(prompt);
   const plan = { ...planImageRequest(englishPrompt, Boolean(inputImage)), language: detectImageLanguage(prompt) };
+  // Requested aspect (16:9, 9:16, 1:1, 4:5, "youtube thumbnail"=16:9,
+  // "story"=9:16, explicit pixels). Parsed from the original first so
+  // Bangla format words survive translation. Null = no aspect asked:
+  // generation keeps 1024x1024, edits keep the input's shape. Before
+  // this, every provider call hardcoded 1024x1024, so a 16:9 YouTube
+  // thumbnail request came back square (2026-12-22).
+  const aspect = parseRequestedAspect(prompt) ?? parseRequestedAspect(englishPrompt);
+  const genW = aspect?.providerWidth ?? 1024;
+  const genH = aspect?.providerHeight ?? 1024;
   // Upstream image models cap prompts at 800 chars (422 string_too_long);
   // user prompt is first in the enhanced text, so trimming the tail is safe.
-  const enhancedRaw = enhanceImagePrompt(englishPrompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit");
+  const enhancedRaw = enhanceImagePrompt(englishPrompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit", aspect);
   const enhanced = enhancedRaw.length <= 790 ? enhancedRaw : enhancedRaw.slice(0, 790).replace(/\s+\S*$/, "");
   const pollUrl = (model: string) =>
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=${genW}&height=${genH}&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];
   const logFail = (provider: string, status: unknown, detail = "") => {
     attempts.push(`${provider}:${status}${detail ? " " + detail.slice(0, 120) : ""}`);
@@ -165,9 +175,21 @@ export async function POST(req: Request) {
     if (crop) {
       try { out = await cropWatermark(buf); wasCropped = true; } catch { wasCropped = false; }
     }
+    // Exact-ratio guarantee: some providers ignore width/height and
+    // return square (and the watermark crop above shifts the ratio),
+    // so cover-crop to the requested output size. The prompt asks
+    // for centred subject + safe margins so this crop is safe.
+    if (aspect) {
+      try {
+        out = await sharp(out)
+          .resize(aspect.width, aspect.height, { fit: "cover", position: "centre" })
+          .jpeg({ quality: 94 })
+          .toBuffer();
+      } catch { /* keep provider image rather than fail the request */ }
+    }
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${attempts.length ? `; attempts: ${attempts.join(" | ")}` : ""}`.slice(0,900), latencyMs: Date.now() - startedAt });
-    return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, quota });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${aspect ? ` aspect:${aspect.label}->${aspect.width}x${aspect.height}` : ""}${attempts.length ? `; attempts: ${attempts.join(" | ")}` : ""}`.slice(0,900), latencyMs: Date.now() - startedAt });
+    return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, aspect: aspect ? { label: aspect.label, ratio: aspect.ratio, width: aspect.width, height: aspect.height } : null, quota });
   }
 
   async function successPng(buf: Buffer): Promise<NextResponse | null> {
@@ -212,7 +234,7 @@ export async function POST(req: Request) {
             const form = new FormData();
             form.append("prompt", enhanced);
             form.append("input_image_0", new Blob([resized], { type: "image/png" }), "input.png");
-            form.append("width", "1024"); form.append("height", "1024");
+            form.append("width", String(genW)); form.append("height", String(genH));
             const res = await fetch(
               `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/${model}`,
               { method: "POST", headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` }, body: form, signal: AbortSignal.timeout(50000) },
@@ -233,7 +255,7 @@ export async function POST(req: Request) {
           try {
             const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`,
               { method:"POST", headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,"Content-Type":"application/json"},
-                body: JSON.stringify({prompt:enhanced,negative_prompt:"blurry, distorted face, deformed hands, plastic skin, watermark",image_b64:resized.toString("base64"),width:768,height:768,strength:0.55,guidance:8,num_steps:20,seed:seed()}),
+                body: JSON.stringify({prompt:enhanced,negative_prompt:"blurry, distorted face, deformed hands, plastic skin, watermark",image_b64:resized.toString("base64"),width:Math.round(768*Math.min(1,genW/genH)/64)*64,height:Math.round(768*Math.min(1,genH/genW)/64)*64,strength:0.55,guidance:8,num_steps:20,seed:seed()}),
                 signal: AbortSignal.timeout(50000)});
             if (res.ok) { const raw=Buffer.from(await res.arrayBuffer());
               if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
@@ -254,7 +276,7 @@ export async function POST(req: Request) {
           form.append("image", new Blob([Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64")], { type: mime }), `input.${ext}`);
           form.append("prompt", enhanced);
           form.append("model", "kontext");
-          form.append("size", "1024x1024");
+          form.append("size", `${genW}x${genH}`);
           const res = await fetch("https://gen.pollinations.ai/v1/images/edits", {
             method: "POST",
             headers: { Authorization: `Bearer ${process.env.POLLINATIONS_API_KEY}` },
@@ -286,7 +308,7 @@ export async function POST(req: Request) {
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.AI_API_KEY },
-            body: JSON.stringify({ contents: [{ parts: [{ text: enhanced }, { inlineData: { mimeType: mime, data: inputImage.slice(inputImage.indexOf(",") + 1) } }] }], generationConfig: { responseModalities: ["IMAGE"] } }),
+            body: JSON.stringify({ contents: [{ parts: [{ text: enhanced }, { inlineData: { mimeType: mime, data: inputImage.slice(inputImage.indexOf(",") + 1) } }] }], generationConfig: { responseModalities: ["IMAGE"], ...(aspect && ["1:1","16:9","9:16","4:3","3:4","3:2","2:3","4:5","5:4","21:9"].includes(aspect.label) ? { imageConfig: { aspectRatio: aspect.label } } : {}) } }),
             signal: AbortSignal.timeout(30000),
           });
           if (res.ok) {
@@ -322,7 +344,7 @@ export async function POST(req: Request) {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
             // No seed: klein endpoints reject it (422 extra_forbidden).
-            body: JSON.stringify({ prompt: enhanced, width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, samples: 1 }),
+            body: JSON.stringify({ prompt: enhanced, width: genW, height: genH, steps: cfg.steps, cfg_scale: cfg.cfg_scale, samples: 1 }),
             signal: AbortSignal.timeout(cfg.timeout),
           });
           if (res.ok) {
@@ -343,6 +365,8 @@ export async function POST(req: Request) {
     }
 
     // 0b) Cloudflare Workers AI (flux-1-schnell, max steps) when configured.
+    //     This model takes no width/height (fixed square output), so a
+    //     requested aspect is applied by the cover-crop in success().
     const cfAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
     const cfToken = process.env.CLOUDFLARE_API_TOKEN;
     if (cfAccount && cfToken) {
@@ -399,7 +423,7 @@ export async function POST(req: Request) {
         const res = await fetch("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.HF_API_KEY}` },
-          body: JSON.stringify({ inputs: enhanced, parameters: { num_inference_steps: 28, guidance_scale: 3.5, width: 1024, height: 1024 } }),
+          body: JSON.stringify({ inputs: enhanced, parameters: { num_inference_steps: 28, guidance_scale: 3.5, width: genW, height: genH } }),
           signal: AbortSignal.timeout(45000),
         });
         if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
@@ -424,6 +448,7 @@ export async function POST(req: Request) {
       image: pollUrl("flux"),
       fallbackUrls: [pollUrl("flux"), pollUrl(""), pollUrl("turbo")],
       cropped: false,
+      aspect: aspect ? { label: aspect.label, ratio: aspect.ratio, width: aspect.width, height: aspect.height } : null,
       quota,
     });
   } catch {
