@@ -95,8 +95,9 @@ export async function POST(req: Request) {
     );
   }
 
-  const b = (await req.json().catch(() => ({}))) as { prompt?: string };
+  const b = (await req.json().catch(() => ({}))) as { prompt?: string; image?: string };
   const prompt = (b.prompt || "").toString().trim().slice(0, 500);
+  const inputImage = typeof b.image === "string" && /^data:image\/(png|jpe?g|webp);base64,/.test(b.image) && b.image.length < 6_000_000 ? b.image : "";
   if (!prompt) {
     return NextResponse.json(
       { error: "prompt_required", reply: "Please describe the image you want to create." },
@@ -106,12 +107,21 @@ export async function POST(req: Request) {
 
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
-  // Quality prompt enhancement: keep user's subject/style, add detail cues.
-  // Don't force photorealism when they asked for illustration/cartoon/logo etc.
+  // Art-director prompt training (Fahim): concise quality directives,
+  // style-aware so posters/products/art don't get forced into photos.
+  const isPoster = /poster|banner|flyer|thumbnail|cover|advertis|ad creative|social media post|facebook post/i.test(prompt);
+  const isProduct = /product|packshot|ecommerce|e-commerce|shop|gadget|bottle|watch|shoe|bag|perfume/i.test(prompt);
   const stylized = /cartoon|anime|illustrat|logo|icon|pixel|watercolou?r|sketch|drawing|painting|3d render|vector|emoji|sticker/i.test(prompt);
-  const enhanced = stylized
-    ? `${prompt}, highly detailed, clean composition, sharp focus, rich colours, professional quality, no watermark, no blurry areas, no distorted shapes`
-    : `${prompt}, photorealistic, ultra detailed, sharp focus, natural lighting, realistic skin and textures, high dynamic range, professional photography, 8k quality, no watermark, no blur, no distorted anatomy, no extra fingers`;
+  const qualityCore = "professional art direction, balanced composition, sharp focus, rich detail, clean edges, no watermark, no artifacts, no distorted shapes";
+  const enhanced = inputImage
+    ? `${prompt}. Edit only what was requested; preserve the person's identity, face, pose and overall composition unless asked to change them. Photorealistic result, natural lighting and shadows, accurate anatomy and hands, realistic skin and textures, no plastic skin, no distorted hands or faces, accurate readable text, ${qualityCore}`
+    : isPoster
+      ? `${prompt}, professional poster design by an expert graphic designer, strong visual hierarchy, bold balanced composition, accurate spelled readable text, crisp typography, vibrant but tasteful colours, print-ready quality, ${qualityCore}`
+      : isProduct
+        ? `${prompt}, professional product photography, studio lighting with soft natural shadows, realistic materials and reflections, clean premium background, sharp commercial advertising quality, accurate label text, ${qualityCore}`
+        : stylized
+          ? `${prompt}, professional digital art, highly detailed, clean composition, rich colours, sharp linework, ${qualityCore}`
+          : `${prompt}, photorealistic professional photography, natural lighting and realistic shadows, accurate anatomy and hands, realistic skin texture (no plastic skin), true-to-life colours, shallow depth of field where suitable, ultra detailed, 8k quality, ${qualityCore}`;
   const pollUrl = (model: string) =>
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const logFail = (provider: string, status: unknown, detail = "") =>
@@ -129,6 +139,63 @@ export async function POST(req: Request) {
   }
 
   try {
+    // Edit path: attached image + edit request. Identity-preserving edit
+    // model first, then multimodal image model. Never silently generate
+    // an unrelated new image instead of editing.
+    if (inputImage) {
+      if (process.env.NVIDIA_API_KEY) {
+        try {
+          const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-kontext-dev", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
+            body: JSON.stringify({ prompt: enhanced, image: inputImage, aspect_ratio: "match_input_image", steps: 30, cfg_scale: 3.5, seed: seed(), samples: 1 }),
+            signal: AbortSignal.timeout(50000),
+          });
+          if (res.ok) {
+            const data = (await res.json().catch(() => null)) as any;
+            const art = data?.artifacts?.[0];
+            if (art?.base64 && (!art.finishReason || art.finishReason === "SUCCESS")) {
+              const raw = Buffer.from(art.base64, "base64");
+              if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+                return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
+              }
+            }
+            logFail("nim-kontext", "no-image", JSON.stringify(data).slice(0, 200));
+          } else logFail("nim-kontext", res.status, (await res.text().catch(() => "")).slice(0, 250));
+        } catch (e) { logFail("nim-kontext", "exception", e instanceof Error ? e.message : String(e)); }
+      }
+      const aiKeyEdit = process.env.AI_API_KEY;
+      if (aiKeyEdit) {
+        try {
+          const mime = inputImage.slice(5, inputImage.indexOf(";"));
+          const b64in = inputImage.slice(inputImage.indexOf(",") + 1);
+          const model = process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image";
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": aiKeyEdit },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `Edit this image: ${enhanced}` }, { inlineData: { mimeType: mime, data: b64in } }] }],
+              generationConfig: { responseModalities: ["IMAGE"] },
+            }),
+            signal: AbortSignal.timeout(45000),
+          });
+          if (res.ok) {
+            const data = (await res.json().catch(() => null)) as any;
+            const parts = data?.candidates?.[0]?.content?.parts ?? [];
+            const img = parts.find((x: any) => x?.inlineData?.data || x?.inline_data?.data);
+            const b64 = img?.inlineData?.data || img?.inline_data?.data;
+            if (b64) {
+              const raw = Buffer.from(b64, "base64");
+              if (raw.length > 0 && raw.length <= 8 * 1024 * 1024) return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
+            }
+            logFail("primary-edit", "no-image-part", JSON.stringify(data).slice(0, 200));
+          } else logFail("primary-edit", res.status, (await res.text().catch(() => "")).slice(0, 250));
+        } catch (e) { logFail("primary-edit", "exception", e instanceof Error ? e.message : String(e)); }
+      }
+      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: "image edit unavailable", latencyMs: Date.now() - startedAt });
+      return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
+    }
+
     // 0) NVIDIA NIM FLUX.1-dev first (highest quality), then schnell.
     //    Server-side only; provider name never reaches UI.
     if (process.env.NVIDIA_API_KEY) {

@@ -534,8 +534,8 @@ export default function MenovaAI() {
     }
   }
 
-  async function generateImage(prompt: string) {
-    const userMsg: Msg = { role: "user", content: `🎨 Create an image: ${prompt}` };
+  async function generateImage(prompt: string, editImage?: string) {
+    const userMsg: Msg = { role: "user", content: editImage ? `🎨 Edit image: ${prompt}` : `🎨 Create an image: ${prompt}`, ...(editImage ? { image: editImage } : {}) };
     let chatId = activeId;
     let baseChats = visibleChats;
     if (!chatId) {
@@ -557,7 +557,7 @@ export default function MenovaAI() {
       const res = await fetch("/api/ai/image", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, ...(editImage ? { image: editImage } : {}) }),
       });
       const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; reply?: string; quota?: Quota; error?: string };
       if (data.quota) setQuota(data.quota);
@@ -565,7 +565,7 @@ export default function MenovaAI() {
         setBusy(false); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
       }
       if (data.image && data.cropped) {
-        assistant = { role: "assistant", content: "Here is your image 🎨", image: data.image };
+        assistant = { role: "assistant", content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨", image: data.image };
       } else if (data.image) {
         // Direct-URL fallback: validate each URL actually loads (upstream
         // free limit returns an error body, not an image), waiting between
@@ -576,7 +576,7 @@ export default function MenovaAI() {
           if (i > 0) await new Promise((r) => setTimeout(r, 12000));
           cleanImage = await cropGeneratedImage(urls[i]);
         }
-        if (cleanImage) assistant = { role: "assistant", content: "Here is your image 🎨", image: cleanImage };
+        if (cleanImage) assistant = { role: "assistant", content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨", image: cleanImage };
         else if (data.reply) assistant = { role: "assistant", content: data.reply };
       } else if (data.reply) {
         assistant = { role: "assistant", content: data.reply };
@@ -594,11 +594,12 @@ export default function MenovaAI() {
     if (requireLogin()) return;
     const att = textRaw === undefined ? attachment : null;
     if ((!typed && !att) || busy) return;
-    if (imageMode && textRaw === undefined) {
-      if (!typed || busy) return;
+    const editIntent = /\b(edit|change|replace|remove|add|make|turn|convert|enhance|retouch|fix|background|colou?r|style|outfit|dress|hair)\b|bodle|soraw|lagaw|change koro|edit koro|baniye daw|পরিবর্তন|বদলে|সরাও|লাগাও/i.test(typed);
+    if (textRaw === undefined && typed && ((imageMode) || (att?.kind === "image" && att.dataUrl && editIntent))) {
       setInput("");
       setImageMode(false);
-      await generateImage(typed);
+      setAttachment(null);
+      await generateImage(typed, att?.kind === "image" ? att.dataUrl : undefined);
       return;
     }
     const text = typed || (att?.kind === "image" ? "Please describe this image." : "Please read this file and summarize it.");
