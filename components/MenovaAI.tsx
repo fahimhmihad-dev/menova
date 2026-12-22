@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import katex from "katex";
 import ThemeToggle from "@/components/ThemeToggle";
+import ImageEditor from "@/components/ImageEditor";
 import PasswordInput from "@/components/PasswordInput";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
 import { useBotCheck } from "@/components/BotCheck";
@@ -231,6 +232,8 @@ export default function MenovaAI() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
+  const [editorSrc, setEditorSrc] = useState<string | null>(null);
+  const [sharedMsg, setSharedMsg] = useState("");
   const [now, setNow] = useState<Date | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const limitShownRef = useRef(false);
@@ -270,6 +273,7 @@ export default function MenovaAI() {
     setImageMode(false);
     setPlusOpen(false);
     setSidebarOpen(false);
+    setEditorSrc(null);
   }, []);
 
   useEffect(() => {
@@ -566,6 +570,24 @@ export default function MenovaAI() {
     } catch {
       setAttachError("Could not read that file. Please try another one.");
     }
+  }
+
+  async function shareImage() {
+    try {
+      if (navigator.share) { await navigator.share({ title: "Menova AI", url: window.location.href }); return; }
+      await navigator.clipboard?.writeText(window.location.href);
+      setSharedMsg("Link copied ✓");
+      setTimeout(() => setSharedMsg(""), 2000);
+    } catch { /* cancelled */ }
+  }
+
+  function appendAssistantImage(content: string, image: string) {
+    if (!activeId) return;
+    persist(visibleChats.map((c) =>
+      c.id === activeId
+        ? { ...c, messages: [...c.messages, { role: "assistant" as const, content, image }], updatedAt: Date.now() }
+        : c,
+    ));
   }
 
   async function generateImage(prompt: string, editImage?: string) {
@@ -921,9 +943,19 @@ export default function MenovaAI() {
                       <Markdown text={m.content} />
                       {m.image && (
                         <>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={m.image} alt="Image created by Menova AI" className="maiGenImg" />
+                          <div className="maiGenWrap">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={m.image} alt="Image created by Menova AI" className="maiGenImg" />
+                            <button type="button" className="maiGenEdit" onClick={() => { if (!busy) setEditorSrc(m.image!); }}>
+                              ✏️ Edit
+                            </button>
+                            <span className="maiGenActions">
+                              <a href={m.image} download="menova-ai-image.jpg" title="Download" aria-label="Download image">⬇</a>
+                              <button type="button" title="Share" aria-label="Share image" onClick={shareImage}>↗</button>
+                            </span>
+                          </div>
                           <a className="maiDownload" href={m.image} download="menova-ai-image.jpg">⬇ Download image</a>
+                          {sharedMsg && <span className="maiSharedMsg" role="status">{sharedMsg}</span>}
                         </>
                       )}
                     </div>
@@ -1054,6 +1086,20 @@ export default function MenovaAI() {
         </div>
       </main>
     
+      {editorSrc && user && (
+        <ImageEditor
+          src={editorSrc}
+          onClose={() => setEditorSrc(null)}
+          onEdit={(instruction, image) => {
+            setEditorSrc(null);
+            void generateImage(instruction, image);
+          }}
+          onResize={(image, label) => {
+            setEditorSrc(null);
+            appendAssistantImage(`Here is your resized image (${label}) 🎨`, image);
+          }}
+        />
+      )}
       {libraryOpen && user && (
         <div className="maiAuthOverlay" role="dialog" aria-modal="true" aria-label="Your library" onClick={() => setLibraryOpen(false)}>
           <div className="maiLibraryCard" onClick={(e) => e.stopPropagation()}>

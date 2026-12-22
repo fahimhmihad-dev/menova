@@ -1540,3 +1540,73 @@ html[data-theme="dark"] .maiProgressPill{color:#ffb59d;background:#2c1c14;border
 html[data-theme="dark"] .maiImageLoading .maiProgressPill{background:rgba(11,31,51,.88)}
 .maiRow.assistant:has(.maiLoadingText) .maiAvatar,.maiRow.assistant:has(.maiImageLoading) .maiAvatar{animation:maiAvatarPulse 2.2s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.maiImageLoading,.maiLoadingDots i{animation:none}}
+
+/* Menova AI — generated image card + editor */
+.maiGenWrap{position:relative;max-width:420px;width:100%;margin-top:10px}
+.maiGenWrap .maiGenImg{margin-top:0;max-width:100%}
+.maiGenEdit{position:absolute;left:12px;bottom:12px;display:inline-flex;align-items:center;gap:6px;background:rgba(13,13,13,.72);color:#fff;font-size:13.5px;font-weight:600;border-radius:999px;padding:7px 16px;backdrop-filter:blur(4px);transition:background .15s,transform .15s}
+.maiGenEdit:hover{background:var(--accent);transform:translateY(-1px)}
+.maiGenActions{position:absolute;right:12px;bottom:12px;display:flex;gap:8px}
+.maiGenActions a,.maiGenActions button{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:rgba(13,13,13,.72);color:#fff;font-size:15px;backdrop-filter:blur(4px);transition:background .15s}
+.maiGenActions a:hover,.maiGenActions button:hover{background:var(--accent)}
+.maiSharedMsg{margin-left:12px;font-size:13px;font-weight:600;color:var(--accent)}
+.maiEditorOverlay{position:fixed;inset:0;z-index:130;background:rgba(5,10,18,.78);backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px;animation:maiOverlayIn .28s ease both}
+.maiEditor{width:100%;max-width:880px;max-height:94vh;overflow:auto;background:#fff;border-radius:24px;padding:16px 18px 18px;box-shadow:0 30px 80px rgba(0,0,0,.45);animation:maiModalIn .42s var(--mai-ease,ease) both}
+.maiEditorHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.maiEditorHead b{font-size:16px;color:#0d0d0d}
+.maiEditorHeadBtns{display:flex;gap:8px}
+.maiEdIconBtn{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#f4f4f4;color:#0d0d0d;font-size:15px}
+.maiEdIconBtn:hover{background:#fdeee7;color:var(--accent)}
+.maiEditorStage{position:relative;border-radius:18px;overflow:hidden;background:#111;line-height:0;touch-action:none;user-select:none;width:fit-content;max-width:100%;margin-inline:auto}
+.maiEditorStage img{max-width:100%;width:auto;max-height:58vh;display:block;pointer-events:none}
+.maiEditorCanvas{position:absolute;inset:0;width:100%;height:100%}
+.maiEditorStage.drawing{cursor:crosshair}
+.maiEditorStage.pinning{cursor:copy}
+.maiEdPin{position:absolute;transform:translate(-50%,-100%);width:26px;height:26px;border-radius:50% 50% 50% 4px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:800;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.35);z-index:2}
+.maiEdSubBar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;font-size:13.5px;color:var(--gray)}
+.maiEdSubBar label{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.maiEdSubBar input[type=range]{accent-color:var(--accent);width:130px}
+.maiEdSubBar>button{padding:7px 14px;border-radius:999px;background:#f4f4f4;color:#0d0d0d;font-size:13.5px;font-weight:600}
+.maiEdSubBar>button:hover:not(:disabled){background:#fdeee7;color:var(--accent)}
+.maiEdSubBar>button:disabled{opacity:.45;cursor:not-allowed}
+.maiEdSubBar>button.on{background:var(--accent);color:#fff}
+.maiEdResizeSep{width:1px;height:22px;background:var(--line)}
+.maiEdApply{background:#0d0d0d!important;color:#fff!important;margin-left:auto}
+.maiEdApply:hover:not(:disabled){background:var(--accent)!important;color:#fff!important}
+.maiEdPinList{margin:12px 0 0;padding-left:4px;list-style:none;display:grid;gap:4px;font-size:13.5px;color:var(--gray)}
+.maiEdPinList b{color:var(--accent)}
+.maiEdNotice{margin-top:10px;font-size:13.5px;font-weight:600;color:#c53a12}
+.maiEdToolbar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:16px;background:#f4f4f4;border:1px solid #ececec;border-radius:999px;padding:6px;width:fit-content;max-width:100%;margin-inline:auto}
+.maiEdTool{display:inline-flex;align-items:center;gap:7px;padding:9px 16px;border-radius:999px;font-size:14px;font-weight:600;color:#0d0d0d;transition:background .15s,color .15s;white-space:nowrap}
+.maiEdTool:hover:not(:disabled){background:#fff}
+.maiEdTool.on{background:#0d0d0d;color:#fff}
+.maiEdTool:disabled{opacity:.5;cursor:not-allowed}
+.maiEdDescribe{display:flex;align-items:center;gap:10px;margin-top:14px;border:1px solid #e3e3e3;border-radius:999px;padding:7px 7px 7px 18px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+.maiEdDescribe:focus-within{border-color:#f0b79f}
+.maiEdPlus{font-size:19px;color:var(--gray)}
+.maiEdDescribe input{flex:1;min-width:0;border:none;outline:none;background:transparent;font-size:15.5px;color:var(--ink);padding:8px 0}
+.maiEdDescribe input:focus{box-shadow:none}
+.maiEdSend{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:50%;background:#0d0d0d;color:#fff}
+.maiEdSend:hover:not(:disabled){background:var(--accent)}
+.maiEdSend:disabled{opacity:.5;cursor:not-allowed}
+html[data-theme="dark"] .maiEditor{background:#102a42}
+html[data-theme="dark"] .maiEditorHead b{color:#f2f8fc}
+html[data-theme="dark"] .maiEdIconBtn{background:#14324e;color:#eaf3f9}
+html[data-theme="dark"] .maiEdToolbar{background:#0e2740;border-color:#24465f}
+html[data-theme="dark"] .maiEdTool{color:#eaf3f9}
+html[data-theme="dark"] .maiEdTool:hover:not(:disabled){background:#14324e}
+html[data-theme="dark"] .maiEdTool.on{background:var(--accent);color:#fff}
+html[data-theme="dark"] .maiEdSubBar>button{background:#14324e;color:#eaf3f9}
+html[data-theme="dark"] .maiEdSubBar>button.on{background:var(--accent);color:#fff}
+html[data-theme="dark"] .maiEdDescribe{background:#0e2740;border-color:#24465f}
+html[data-theme="dark"] .maiEdDescribe input{color:#eaf3f9}
+html[data-theme="dark"] .maiEdSend{background:#f2f8fc;color:#0b1f33}
+@media(max-width:640px){
+  .maiEditorOverlay{padding:8px}
+  .maiEditor{padding:12px 12px 14px;border-radius:20px;max-height:96vh}
+  .maiEditorStage img{max-height:48vh}
+  .maiEdToolbar{border-radius:22px;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;width:100%}
+  .maiEdTool{padding:8px 13px;font-size:13.5px}
+  .maiGenWrap{max-width:100%}
+}
+@media(prefers-reduced-motion:reduce){.maiEditor,.maiEditorOverlay{animation:none}}
