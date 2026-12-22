@@ -166,6 +166,36 @@ export async function POST(req: Request) {
     // edit model (BRIA above for background removal). Never silently
     // generate an unrelated new image instead of editing.
     if (inputImage) {
+      // Cloudflare free img2img first (Fahim's choice): real uploads work,
+      // unlike the NVIDIA Kontext preview. SD 1.5 is happiest near 512px,
+      // so resize preserving aspect (multiples of 64) before sending.
+      if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+        try {
+          const inBuf = Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64");
+          const meta = await sharp(inBuf).metadata().catch(() => null);
+          const iw = meta?.width || 512, ih = meta?.height || 512;
+          const scale = Math.min(1, 768 / Math.max(iw, ih));
+          const w = Math.max(256, Math.round(iw * scale / 64) * 64);
+          const h = Math.max(256, Math.round(ih * scale / 64) * 64);
+          const resized = await sharp(inBuf).resize(w, h, { fit: "cover" }).png().toBuffer().catch(() => inBuf);
+          const res = await fetch(
+            `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/runwayml/stable-diffusion-v1-5-img2img`,
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
+              body: JSON.stringify({ prompt: enhanced, negative_prompt: "blurry, distorted face, deformed hands, extra fingers, plastic skin, watermark, text artifacts, low quality", image_b64: resized.toString("base64"), width: w, height: h, strength: 0.55, guidance: 8, num_steps: 20, seed: seed() }),
+              signal: AbortSignal.timeout(50000),
+            },
+          );
+          if (res.ok) {
+            const raw = Buffer.from(await res.arrayBuffer());
+            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+              return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
+            }
+            logFail("cf-img2img", "no-image", `${raw.length}`);
+          } else logFail("cf-img2img", res.status, (await res.text().catch(() => "")).slice(0, 250));
+        } catch (e) { logFail("cf-img2img", "exception", e instanceof Error ? e.message : String(e)); }
+      }
       if (process.env.NVIDIA_API_KEY) {
         try {
           const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-kontext-dev", {
@@ -189,7 +219,7 @@ export async function POST(req: Request) {
       }
       // Real-upload edit fallback (NVIDIA Kontext preview rejects user
       // uploads). Gated by env keys Fahim adds in Vercel; provider names
-      // never reach the UI. Order: quality edit API, then free img2img.
+      // never reach the UI.
       if (process.env.POLLINATIONS_API_KEY) {
         try {
           const mime = inputImage.slice(5, inputImage.indexOf(";")) || "image/png";
@@ -220,26 +250,6 @@ export async function POST(req: Request) {
             logFail("edit-api", "no-image", ct);
           } else logFail("edit-api", res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail("edit-api", "exception", e instanceof Error ? e.message : String(e)); }
-      }
-      if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
-        try {
-          const res = await fetch(
-            `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/runwayml/stable-diffusion-v1-5-img2img`,
-            {
-              method: "POST",
-              headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
-              body: JSON.stringify({ prompt: enhanced, image_b64: inputImage.slice(inputImage.indexOf(",") + 1), strength: 0.65, guidance: 8, num_steps: 20, seed: seed() }),
-              signal: AbortSignal.timeout(50000),
-            },
-          );
-          if (res.ok) {
-            const raw = Buffer.from(await res.arrayBuffer());
-            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
-              return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
-            }
-            logFail("cf-img2img", "no-image", `${raw.length}`);
-          } else logFail("cf-img2img", res.status, (await res.text().catch(() => "")).slice(0, 250));
-        } catch (e) { logFail("cf-img2img", "exception", e instanceof Error ? e.message : String(e)); }
       }
       await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit unavailable; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
       return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
