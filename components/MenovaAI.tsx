@@ -712,8 +712,9 @@ export default function MenovaAI() {
         history,
         ...(att?.kind === "image" && att.dataUrl ? { image: att.dataUrl } : {}),
       });
-      // Auto-retry once on transient failures (rate limit, upstream
-      // 5xx, network) so a simple question never just fails.
+      // Server already runs a bounded model fallback chain, so do
+      // NOT auto-retry failures here (that stacked past the network
+      // limit and looked stuck). Only retry our own rate limit.
       let res: Response | null = null;
       let data: { reply?: string; quota?: Quota; error?: string } = {};
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -725,6 +726,7 @@ export default function MenovaAI() {
               ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
             },
             body: payload,
+            signal: AbortSignal.timeout(70000),
           });
           data = (await res.json().catch(() => ({}))) as typeof data;
         } catch (e) {
@@ -732,11 +734,7 @@ export default function MenovaAI() {
           res = null;
           data = {};
         }
-        const transient =
-          !res ||
-          data.error === "rate_limited" ||
-          data.error === "ai_unavailable" ||
-          res.status >= 500;
+        const transient = data.error === "rate_limited";
         if (!transient || attempt === 1) break;
         await new Promise((r) => setTimeout(r, data.error === "rate_limited" ? 2200 : 1500));
       }

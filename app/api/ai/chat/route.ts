@@ -5,6 +5,7 @@ import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGrounde
 import { logAiEvent } from "@/lib/ai-events";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /** Menova AI chat (/ai page).
  *  Text chat uses NVIDIA_API_KEY / NVIDIA_MODEL; image attachments use
@@ -147,18 +148,23 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
-  interface ChatProvider { id: "primary"; base: string; key: string; model: string }
-  const textProvider: ChatProvider = {
-    id: "primary",
-    base: "https://integrate.api.nvidia.com/v1",
-    key: nvidiaKey,
-    model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
-  };
+  interface ChatProvider { id: "primary" | "fallback"; label: string; base: string; key: string; model: string; timeoutMs: number }
+  const nvidiaBase = "https://integrate.api.nvidia.com/v1";
+  // Bounded fallback chain: a slow/hung model must never stack
+  // retries past the browser/function limit (~60s). Worst case
+  // 25s + 15s + 15s = 55s, then a clean error to the client.
+  const textProviders: ChatProvider[] = ([
+    { id: "primary", label: "primary", base: nvidiaBase, key: nvidiaKey, model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash", timeoutMs: 25000 },
+    { id: "fallback", label: "fallback-1", base: nvidiaBase, key: nvidiaKey, model: "nvidia/nemotron-3.5-lightning-30b-a3b", timeoutMs: 15000 },
+    { id: "fallback", label: "fallback-2", base: nvidiaBase, key: nvidiaKey, model: "meta/llama-3.3-70b-instruct", timeoutMs: 15000 },
+  ] as ChatProvider[]).filter((p, i, arr) => arr.findIndex((q) => q.model === p.model) === i);
   const visionProvider: ChatProvider = {
     id: "primary",
-    base: "https://integrate.api.nvidia.com/v1",
+    label: "vision",
+    base: nvidiaBase,
     key: nvidiaKey,
     model: process.env.NVIDIA_VISION_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    timeoutMs: 25000,
   };
 
   // Live web grounding for date-sensitive questions (current PM,
@@ -174,10 +180,15 @@ export async function POST(req: Request) {
   }
 
   let reply: string | null = null;
-  let providerUsed: "primary" | "none" = "none";
+  let providerUsed: "primary" | "fallback" | "none" = "none";
   let upstreamStatus = 0;
   let imageRejected = false;
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const attempts: string[] = [];
+  const isCodeRequest = /code|function|bug|debug|algorithm|program|script|calculator|game|website|html|css|javascript|python|java|c\+\+|কোড/i.test(message);
+  const isMathRequest = /math|integral|equation|solve|calculate|derivative|proof|গণিত|সমীকরণ|সমাধান/i.test(message);
+  // Cap output length so long generations finish inside the timeout:
+  // code 2000 tokens, math 2500, everything else 1500.
+  const maxTokens = isCodeRequest ? 2000 : isMathRequest ? 2500 : 1500;
   async function callModelOnce(provider: ChatProvider, withImage: boolean): Promise<{ text: string | null; status: number; retryable: boolean }> {
     try {
       const res = await fetch(`${provider.base}/chat/completions`, {
@@ -185,8 +196,8 @@ export async function POST(req: Request) {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
         body: JSON.stringify({
           model: provider.model,
-          temperature: /math|integral|equation|solve|calculate|derivative|proof|code|function|bug|algorithm|গণিত|সমীকরণ|সমাধান/i.test(message) || Boolean(image) ? 0.3 : 0.7,
-          max_tokens: 3500,
+          temperature: isMathRequest || isCodeRequest || Boolean(image) ? 0.3 : 0.7,
+          max_tokens: maxTokens,
           messages: [
             { role: "system", content: systemPrompt },
             ...history,
@@ -206,9 +217,10 @@ export async function POST(req: Request) {
                 },
           ],
         }),
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(provider.timeoutMs),
       });
       upstreamStatus = res.status;
+      attempts.push(`${provider.label}:${res.status}`);
       if (res.ok) {
         const data = (await res.json().catch(() => ({}))) as {
           choices?: { message?: { content?: string | { type?: string; text?: string }[] } }[];
@@ -228,36 +240,41 @@ export async function POST(req: Request) {
       console.error("[menova-ai] upstream error", { provider: provider.id, status: res.status, withImage, imageBytes: image.length, errText });
       return { text: null, status: res.status, retryable: res.status === 429 || res.status >= 500 };
     } catch (e) {
-      // Timeout (AbortSignal) and network failures are transient.
+      // Timeout (AbortSignal) and network failures: move to next model.
       upstreamStatus = 0;
+      attempts.push(`${provider.label}:timeout/network`);
       console.error("[menova-ai] upstream fetch failed", { provider: provider.id, withImage, imageBytes: image.length, error: String(e).slice(0, 300) });
       return { text: null, status: 0, retryable: true };
     }
   }
-  async function callProviderWithRetry(provider: ChatProvider, withImage: boolean): Promise<string | null> {
-    const first = await callModelOnce(provider, withImage);
-    if (first.text || !first.retryable) return first.text;
-    const backoff = first.status === 429 ? 2500 : 1200;
-    console.error("[menova-ai] retrying upstream once", { provider: provider.id, status: first.status, withImage, backoff });
-    await sleep(backoff);
-    const second = await callModelOnce(provider, withImage);
-    return second.text;
+  async function callTextChain(): Promise<string | null> {
+    for (const provider of textProviders) {
+      const result = await callModelOnce(provider, false);
+      if (result.text) return result.text;
+      console.error("[menova-ai] model failed, trying next", { label: provider.label, model: provider.model, status: result.status });
+      // Auth/config errors (401/403) will fail on every model with
+      // the same key — stop instead of burning the whole budget.
+      if (result.status === 401 || result.status === 403) break;
+    }
+    return null;
   }
-  async function callModel(withImage: boolean): Promise<string | null> {
-    return callProviderWithRetry(withImage ? visionProvider : textProvider, withImage);
-  }
-  reply = await callModel(Boolean(image));
-  if (!reply && image && upstreamStatus !== 429) {
-    // Vision rejected the image (format/size/model): fall back to a
-    // text-only reply explaining, instead of a generic failure.
-    imageRejected = true;
-    reply = await callProviderWithRetry(textProvider, false);
+  if (image) {
+    const vision = await callModelOnce(visionProvider, true);
+    reply = vision.text;
+    if (!reply) {
+      // Vision failed/rejected the image: text-only reply explaining,
+      // via the bounded text chain, instead of a generic failure.
+      imageRejected = true;
+      reply = await callTextChain();
+    }
+  } else {
+    reply = await callTextChain();
   }
 
   if (!reply) {
     // Upstream daily limit hit (429) or transient failure: don't
     // increment our counter, tell the user plainly.
-    await logAiEvent({ userId, userEmail, kind: "error", prompt: message, provider: providerUsed, success: false, error: `chat failed status=${upstreamStatus || "network"}`, latencyMs: Date.now() - startedAt });
+    await logAiEvent({ userId, userEmail, kind: "error", prompt: message, provider: providerUsed, success: false, error: `chat failed status=${upstreamStatus || "network"}; attempts: ${attempts.join(" | ")}`, latencyMs: Date.now() - startedAt });
     const quota = await getAiQuota();
     return NextResponse.json(
       {
