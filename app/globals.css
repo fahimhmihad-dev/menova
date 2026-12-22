@@ -1610,3 +1610,92 @@ html[data-theme="dark"] .maiEdSend{background:#f2f8fc;color:#0b1f33}
   .maiGenWrap{max-width:100%}
 }
 @media(prefers-reduced-motion:reduce){.maiEditor,.maiEditorOverlay{animation:none}}
+
+/* Menova AI — structured weather card */
+.maiWeatherWrap{max-width:560px}
+.maiWeatherIntro{margin:0 0 12px}
+.maiWeather{border:1px solid var(--line);border-radius:20px;padding:20px 22px 16px;background:linear-gradient(180deg,#ffffff,var(--soft));box-shadow:0 14px 34px rgba(15,47,74,.08)}
+.maiWeatherHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.maiWeatherHead strong{font-size:16.5px;font-weight:700;color:var(--navy);letter-spacing:-.01em;min-width:0}
+.maiWeatherLive{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:11.5px;font-weight:800;letter-spacing:.02em;color:#137333;background:#e6f4ea;border:1px solid #b7e1c2;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.maiWeatherLive i{width:7px;height:7px;border-radius:50%;background:#1e9e4a;animation:maiLivePulse 1.8s ease-in-out infinite}
+@keyframes maiLivePulse{0%,100%{opacity:1}50%{opacity:.35}}
+.maiWeatherMain{display:flex;align-items:center;gap:16px;margin-top:16px}
+.maiWeatherIcon{font-size:46px;line-height:1;flex:none}
+.maiWeatherNow{display:grid;gap:1px;min-width:0}
+.maiWeatherTemp{font-size:36px;font-weight:750;line-height:1.05;letter-spacing:-.02em;color:var(--navy)}
+.maiWeatherCond{font-size:15.5px;font-weight:600;color:var(--ink)}
+.maiWeatherFeels{font-size:13px;color:var(--gray)}
+.maiWeatherGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.maiWeatherCell{display:grid;gap:2px;min-width:0}
+.maiWeatherCell.wide{grid-column:1/-1}
+.maiWeatherCell dt{font-size:12.5px;color:var(--gray)}
+.maiWeatherCell dd{font-size:15.5px;font-weight:700;color:var(--navy);overflow-wrap:anywhere}
+.maiWeatherUpdated{margin-top:16px;font-size:12px;color:var(--gray)}
+.maiWeatherSummary{margin:14px 0 0}
+html[data-theme="dark"] .maiWeather{background:linear-gradient(180deg,#12314d,#0e2740);border-color:#24465f;box-shadow:0 16px 36px rgba(0,0,0,.35)}
+html[data-theme="dark"] .maiWeatherHead strong,html[data-theme="dark"] .maiWeatherTemp,html[data-theme="dark"] .maiWeatherCell dd{color:#f2f8fc}
+html[data-theme="dark"] .maiWeatherCond{color:#eaf3f9}
+html[data-theme="dark"] .maiWeatherFeels,html[data-theme="dark"] .maiWeatherCell dt,html[data-theme="dark"] .maiWeatherUpdated{color:#9db8cc}
+html[data-theme="dark"] .maiWeatherGrid{border-top-color:#24465f}
+html[data-theme="dark"] .maiWeatherLive{color:#7fe3a8;background:#123d27;border-color:#1f5c3a}
+@media(max-width:640px){
+  .maiWeather{padding:16px 16px 13px;border-radius:17px}
+  .maiWeatherIcon{font-size:38px}
+  .maiWeatherTemp{font-size:30px}
+  .maiWeatherGrid{gap:13px 16px}
+  .maiWeatherHead strong{font-size:15px}
+  .maiWeatherLive{font-size:10.5px;padding:3px 8px}
+}
+@media(prefers-reduced-motion:reduce){.maiWeatherLive i{animation:none}}
+
+/* Menova AI dark theme — pure black like ChatGPT (light unchanged) */
+html[data-theme="dark"] .maiWrap{background:#000;color:#ececec}
+html[data-theme="dark"] .maiMain{background:#000}
+html[data-theme="dark"] .maiSide{background:#0a0a0a;border-right-color:#1f1f1f}
+html[data-theme="dark"] .maiBrand,html[data-theme="dark"] .maiModel,html[data-theme="dark"] .maiEmpty h1,html[data-theme="dark"] .maiSuggest b,html[data-theme="dark"] .maiQuotaRow,html[data-theme="dark"] .maiMd h3,html[data-theme="dark"] .maiMd h4,html[data-theme="dark"] .maiMd h5,html[data-theme="dark"] .maiHistTitle,html[data-theme="dark"] .maiNewChat,html[data-theme="dark"] .maiAttach,html[data-theme="dark"] .maiGreeting,html[data-theme="dark"] .maiEmpty h1.maiGreeting{color:#ececec}
+html[data-theme="dark"] .maiAnswer,html[data-theme="dark"] .maiMd{color:#ececec}
+html[data-theme="dark"] .maiHistoryLabel,html[data-theme="dark"] .maiHistoryEmpty,html[data-theme="dark"] .maiQuota p,html[data-theme="dark"] .maiDisclaimer,html[data-theme="dark"] .maiSuggest small,html[data-theme="dark"] .maiModelItem small,html[data-theme="dark"] .maiBackHome,html[data-theme="dark"] .maiIconBtn,html[data-theme="dark"] .maiHistDel,html[data-theme="dark"] .maiLogout{color:#a3a3a3}
+html[data-theme="dark"] .maiIconBtn:hover,html[data-theme="dark"] .maiHistItem:hover,html[data-theme="dark"] .maiHistItem.on,html[data-theme="dark"] .maiModel:hover,html[data-theme="dark"] .maiNewChat:hover,html[data-theme="dark"] .maiHistDel:hover,html[data-theme="dark"] .maiLogout:hover,html[data-theme="dark"] .maiBtnLight:hover,html[data-theme="dark"] .maiAuthClose:hover{background:#1f1f1f}
+html[data-theme="dark"] .maiBubble{background:#2f2f2f;border-color:#2f2f2f;color:#ececec}
+html[data-theme="dark"] .maiQuota,html[data-theme="dark"] .maiModelMenu,html[data-theme="dark"] .maiComposer,html[data-theme="dark"] .maiAuthCard,html[data-theme="dark"] .maiLibraryCard,html[data-theme="dark"] .maiPlusMenu,html[data-theme="dark"] .maiAttachPreview,html[data-theme="dark"] .maiEditor{background:#171717;border-color:#2a2a2a}
+html[data-theme="dark"] .maiComposer{box-shadow:0 2px 18px rgba(0,0,0,.55)}
+html[data-theme="dark"] .maiComposer:focus-within{border-color:#3d3d3d;box-shadow:0 2px 18px rgba(0,0,0,.55),0 0 0 1px #3d3d3d}
+html[data-theme="dark"] .maiComposer textarea{color:#ececec;background:transparent}
+html[data-theme="dark"] .maiSuggest,html[data-theme="dark"] .maiSuggest button{border-color:#1f1f1f}
+html[data-theme="dark"] .maiSuggest button{background:transparent}
+html[data-theme="dark"] .maiSuggest button:hover{background:#111}
+html[data-theme="dark"] .maiSuggestIcon,html[data-theme="dark"] .maiPlusIcon{background:#1f1f1f}
+html[data-theme="dark"] .maiQuotaBar{background:#262626}
+html[data-theme="dark"] .maiQuotaBar i{background:#ececec}
+html[data-theme="dark"] .maiQuotaPill{background:#171717;border-color:#2a2a2a;color:#a3a3a3}
+html[data-theme="dark"] .maiQuotaRow strong,html[data-theme="dark"] .maiQuotaPill b{color:#ececec}
+html[data-theme="dark"] .maiModelItem.on{background:#1f1f1f}
+html[data-theme="dark"] .maiInlineCode{background:#262626;border-color:#333;color:#ffd9c9}
+html[data-theme="dark"] .maiCode{border-color:#2a2a2a}
+html[data-theme="dark"] .maiCodeHead{background:#171717;color:#a3a3a3}
+html[data-theme="dark"] .maiCode pre{background:#0a0a0a;color:#ececec}
+html[data-theme="dark"] .maiBtnDark,html[data-theme="dark"] .maiAuthContinue,html[data-theme="dark"] .maiSend,html[data-theme="dark"] .maiEdSend{background:#ececec;color:#000}
+html[data-theme="dark"] .maiBtnDark:hover,html[data-theme="dark"] .maiAuthContinue:hover:not(:disabled),html[data-theme="dark"] .maiSend:hover:not(:disabled),html[data-theme="dark"] .maiEdSend:hover:not(:disabled){background:var(--accent);color:#fff}
+html[data-theme="dark"] .maiSend:disabled{background:#262626;color:#737373}
+html[data-theme="dark"] .maiBtnLight{background:transparent;color:#ececec;border-color:#2a2a2a}
+html[data-theme="dark"] .maiSideAuth{border-top-color:#1f1f1f}
+html[data-theme="dark"] .maiUserMeta b,html[data-theme="dark"] .maiAuthCard h2,html[data-theme="dark"] .maiAuthForm label,html[data-theme="dark"] .maiLibraryCard h2,html[data-theme="dark"] .maiPlusMenu b,html[data-theme="dark"] .maiEditorHead b{color:#ececec}
+html[data-theme="dark"] .maiAuthForm input,html[data-theme="dark"] .maiLibrarySearch{background:#0a0a0a;border-color:#2a2a2a;color:#ececec}
+html[data-theme="dark"] .maiPlusMenu button:hover,html[data-theme="dark"] .maiLibraryPick:hover,html[data-theme="dark"] .maiAttachPreview button:hover{background:#1f1f1f;color:#ececec}
+html[data-theme="dark"] .maiLibraryPick,html[data-theme="dark"] .maiUserRow{background:#111;border-color:#262626}
+html[data-theme="dark"] .maiUserAvatar{background:#ececec;color:#000;box-shadow:none}
+html[data-theme="dark"] .maiGenImg{border-color:#2a2a2a}
+html[data-theme="dark"] .maiImageLoading{border-color:#2a2a2a;background-color:#0a0a0a;background-image:radial-gradient(rgba(255,138,92,.42) 1.4px,transparent 1.5px),linear-gradient(105deg,transparent 35%,rgba(255,255,255,.08) 50%,transparent 65%)}
+html[data-theme="dark"] .maiImageLoadingLabel{color:#ececec;background:rgba(0,0,0,.72)}
+html[data-theme="dark"] .maiImageLoading .maiProgressPill{background:rgba(0,0,0,.88)}
+html[data-theme="dark"] .maiEdIconBtn,html[data-theme="dark"] .maiEdSubBar>button{background:#1f1f1f;color:#ececec}
+html[data-theme="dark"] .maiEdToolbar,html[data-theme="dark"] .maiEdDescribe{background:#111;border-color:#2a2a2a}
+html[data-theme="dark"] .maiEdTool{color:#ececec}
+html[data-theme="dark"] .maiEdTool:hover:not(:disabled),html[data-theme="dark"] .maiEdSubBar>button:hover{background:#262626}
+html[data-theme="dark"] .maiEdDescribe input{color:#ececec}
+html[data-theme="dark"] .maiWeather{background:linear-gradient(180deg,#171717,#101010);border-color:#2a2a2a;box-shadow:0 16px 36px rgba(0,0,0,.5)}
+html[data-theme="dark"] .maiWeatherHead strong,html[data-theme="dark"] .maiWeatherTemp,html[data-theme="dark"] .maiWeatherCell dd{color:#ececec}
+html[data-theme="dark"] .maiWeatherCond{color:#ececec}
+html[data-theme="dark"] .maiWeatherFeels,html[data-theme="dark"] .maiWeatherCell dt,html[data-theme="dark"] .maiWeatherUpdated{color:#a3a3a3}
+html[data-theme="dark"] .maiWeatherGrid{border-top-color:#2a2a2a}

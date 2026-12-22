@@ -115,7 +115,78 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   );
 }
 
+
+/* ---------- structured weather card ----------
+ * Server (lib/weather.ts) prefixes weather replies with a marker
+ * line carrying JSON; render it as a card, markdown below the
+ * marker stays as plain-text fallback. */
+interface WeatherData {
+  v: number; place: string; intro: string; liveLabel: string;
+  emoji: string; temp: string; condition: string;
+  feelsLabel: string; feels: string;
+  highLabel: string; high: string | null;
+  lowLabel: string; low: string | null;
+  rainLabel: string; rain: string | null;
+  conditionLabel: string;
+  humidityLabel: string; humidity: string;
+  windLabel: string; wind: string;
+  tomorrowLabel: string; tomorrow: string | null;
+  updated: string; summary: string;
+}
+
+function parseWeather(text: string): WeatherData | null {
+  const m = text.match(/^<!--menova-weather:(\{.*\})-->\s*\n?/);
+  if (!m) return null;
+  try {
+    const w = JSON.parse(m[1]) as WeatherData;
+    return w && w.v === 1 && w.place && w.temp ? w : null;
+  } catch { return null; }
+}
+
+function WeatherCard({ w }: { w: WeatherData }) {
+  const cells: { label: string; value: string; wide?: boolean }[] = [];
+  if (w.high) cells.push({ label: w.highLabel, value: w.high });
+  if (w.low) cells.push({ label: w.lowLabel, value: w.low });
+  if (w.rain) cells.push({ label: w.rainLabel, value: w.rain });
+  cells.push({ label: w.conditionLabel, value: w.condition });
+  cells.push({ label: w.humidityLabel, value: w.humidity });
+  cells.push({ label: w.windLabel, value: w.wind });
+  if (w.tomorrow) cells.push({ label: w.tomorrowLabel, value: w.tomorrow, wide: true });
+  return (
+    <div className="maiWeatherWrap">
+      <p className="maiWeatherIntro">{w.intro}</p>
+      <section className="maiWeather" aria-label={`${w.liveLabel}: ${w.place}, ${w.temp}, ${w.condition}`}>
+        <header className="maiWeatherHead">
+          <strong>{w.place}</strong>
+          <span className="maiWeatherLive"><i aria-hidden="true" />{w.liveLabel}</span>
+        </header>
+        <div className="maiWeatherMain">
+          <span className="maiWeatherIcon" aria-hidden="true">{w.emoji}</span>
+          <div className="maiWeatherNow">
+            <span className="maiWeatherTemp">{w.temp}</span>
+            <span className="maiWeatherCond">{w.condition}</span>
+            <span className="maiWeatherFeels">{w.feelsLabel} {w.feels}</span>
+          </div>
+        </div>
+        <dl className="maiWeatherGrid">
+          {cells.map((c) => (
+            <div key={c.label} className={c.wide ? "maiWeatherCell wide" : "maiWeatherCell"}>
+              <dt>{c.label}</dt>
+              <dd>{c.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="maiWeatherUpdated">{w.updated}</p>
+      </section>
+      {w.summary && <p className="maiWeatherSummary">{w.summary}</p>}
+    </div>
+  );
+}
+
 function Markdown({ text }: { text: string }) {
+  const weather = parseWeather(text);
+  if (weather) return <WeatherCard w={weather} />;
+  if (text.startsWith("<!--menova-weather:")) text = text.replace(/^<!--menova-weather:.*-->\s*\n?/, "");
   const blocks: React.ReactNode[] = [];
   const lines = text.split("\n");
   let i = 0;
@@ -183,6 +254,37 @@ function Markdown({ text }: { text: string }) {
     }
   }
   return <div className="maiMd">{blocks}</div>;
+}
+
+
+/** Image-generation intent in any phrasing/language, e.g.
+ *  "can you generate a image of that", "ekta chobi banaw",
+ *  "draw it", "ছবি বানিয়ে দাও". Excludes how/what/code questions
+ *  ABOUT images so those still get text answers. */
+function isImageGenerationRequest(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (!t || t.length > 500) return false;
+  if (/\b(code|function|program|script|tutorial|how to|how do|what is|why|explain|difference)\b|কোড|কীভাবে|কেন/.test(t)
+      && !/\b(can you|could you|please)\b/.test(t)) return false;
+  const noun = /\b(image|picture|photo|drawing|illustration|poster|logo|diagram|artwork|wallpaper|chobi|chhobi|photo|poster)\b|ছবি|চিত্র|পোস্টার|লোগো|ডায়াগ্রাম/.test(t);
+  const verb = /\b(generate|create|make|draw|design|render|paint|show me|give me|banaw|banao|baniye|banaiya|eke|ankho|daw|dao)\b|বানাও|বানিয়ে|তৈরি কর|আঁকো|এঁকে|দাও/.test(t);
+  const ask = /\b(can you|could you|will you|please|plz)\b/.test(t);
+  if (noun && (verb || ask)) return true;
+  // "generate/draw that/it/eta" with no image noun — context supplies it.
+  if (/\b(generate|draw|render|paint)\b[^.?!]{0,24}\b(that|this|it|eta|etar|otar|oita)\b/.test(t)) return true;
+  if (/(eta|etar|otar|oita)\b[^.?!]{0,24}\b(banaw|banao|baniye|daw|dao)\b/.test(t)) return true;
+  return false;
+}
+
+/** Prompt for a referential request ("image of that"): visualize
+ *  the concept/analogy from the recent conversation. */
+function imagePromptFromContext(typed: string, history: Msg[]): string {
+  const referential = /\b(that|this|it|eta|etar|otar|oita|same)\b|এটা|এটার|ওটা|ওটার/i.test(typed);
+  if (!referential || history.length === 0) return typed;
+  const recent = history.slice(-4)
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "").slice(0, 500)}`)
+    .join("\n");
+  return `Create a clear visual illustration/diagram of the concept explained in this conversation (visualize the main idea or analogy, with simple labels if helpful):\n${recent}\nUser request: ${typed}`;
 }
 
 type LoadingKind = "image" | "edit" | "text";
@@ -590,8 +692,8 @@ export default function MenovaAI() {
     ));
   }
 
-  async function generateImage(prompt: string, editImage?: string) {
-    const userMsg: Msg = { role: "user", content: editImage ? `🎨 Edit image: ${prompt}` : `🎨 Create an image: ${prompt}`, ...(editImage ? { image: editImage } : {}) };
+  async function generateImage(prompt: string, editImage?: string, displayText?: string) {
+    const userMsg: Msg = { role: "user", content: editImage ? `🎨 Edit image: ${displayText ?? prompt}` : `🎨 Create an image: ${displayText ?? prompt}`, ...(editImage ? { image: editImage } : {}) };
     let chatId = activeId;
     let baseChats = visibleChats;
     if (!chatId) {
@@ -656,11 +758,15 @@ export default function MenovaAI() {
     const att = textRaw === undefined ? attachment : null;
     if ((!typed && !att) || busy) return;
     const editIntent = /\b(edit|change|replace|remove|add|make|turn|convert|enhance|retouch|fix|background|colou?r|style|outfit|dress|hair)\b|bodle|soraw|lagaw|change koro|edit koro|baniye daw|পরিবর্তন|বদলে|সরাও|লাগাও/i.test(typed);
-    if (textRaw === undefined && typed && ((imageMode) || (att?.kind === "image" && att.dataUrl && editIntent))) {
+    const imageIntent = Boolean(typed) && att?.kind !== "image" && isImageGenerationRequest(typed);
+    if (textRaw === undefined && typed && ((imageMode) || imageIntent || (att?.kind === "image" && att.dataUrl && editIntent))) {
       setInput("");
       setImageMode(false);
       setAttachment(null);
-      await generateImage(typed, att?.kind === "image" ? att.dataUrl : undefined);
+      const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
+        .map(({ image: _img, ...m }) => m);
+      const prompt = att?.kind === "image" ? typed : imagePromptFromContext(typed, historyMsgs);
+      await generateImage(prompt, att?.kind === "image" ? att.dataUrl : undefined, typed);
       return;
     }
     const text = typed || (att?.kind === "image" ? "Please describe this image." : "Please read this file and summarize it.");
@@ -689,7 +795,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = visibleChats.find((c) => c.id === chatId);
-      history = (cur?.messages || []).map(({ image: _img, ...m }) => m);
+      history = (cur?.messages || []).map(({ image: _img, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
       baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
@@ -757,7 +863,18 @@ export default function MenovaAI() {
     setBusy(false);
     setLoading(null);
 
-    // Typewriter reveal so it feels like streaming.
+    // Typewriter reveal so it feels like streaming. Structured
+    // weather replies render as a card instantly (no raw marker).
+    if (reply.startsWith("<!--menova-weather:")) {
+      persist(
+        baseChats.map((c) =>
+          c.id === chatId
+            ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply }], updatedAt: Date.now() }
+            : c,
+        ),
+      );
+      return;
+    }
     const words = reply.split(/(?<=\s)/);
     let shown = "";
     setStreaming("");

@@ -134,19 +134,22 @@ const L = {
     nowIn: (p: string) => `Currently in **${p}**:`,
     feels: "Feels like", high: "Today's high", low: "Tonight's low",
     rain: "Rain probability", humidity: "Humidity", wind: "Wind",
-    updated: "Live weather", tomorrow: "Tomorrow",
+    updated: "Live weather", tomorrow: "Tomorrow", live: "Live weather",
+    conditionLabel: "Condition", updatedAt: "Updated",
   },
   bn: {
     nowIn: (p: string) => `বর্তমানে **${p}**-এ:`,
     feels: "অনুভূত হচ্ছে", high: "আজকের সর্বোচ্চ", low: "রাতের সর্বনিম্ন",
     rain: "বৃষ্টির সম্ভাবনা", humidity: "আর্দ্রতা", wind: "বাতাস",
-    updated: "লাইভ আবহাওয়া", tomorrow: "আগামীকাল",
+    updated: "লাইভ আবহাওয়া", tomorrow: "আগামীকাল", live: "লাইভ আবহাওয়া",
+    conditionLabel: "অবস্থা", updatedAt: "হালনাগাদ",
   },
   banglish: {
     nowIn: (p: string) => `Ekhon **${p}** e:`,
     feels: "Feels like", high: "Ajker high", low: "Rater low",
     rain: "Brishtir sombhabona", humidity: "Humidity", wind: "Batas",
-    updated: "Live weather", tomorrow: "Agamikal",
+    updated: "Live weather", tomorrow: "Agamikal", live: "Live weather",
+    conditionLabel: "Condition", updatedAt: "Updated",
   },
 } as const;
 
@@ -201,27 +204,88 @@ export async function weatherReply(message: string): Promise<string | null> {
     const t = L[lang];
     const placeLabel = place.country ? `${place.name}, ${place.country}` : place.name;
     const round = (n: number) => `${Math.round(n)}°C`;
+    const high = d?.temperature_2m_max?.[0] ?? null;
+    const low = d?.temperature_2m_min?.[0] ?? null;
+    const rain = d?.precipitation_probability_max?.[0] ?? null;
+    const tomorrow = d?.temperature_2m_max?.[1] != null && d?.temperature_2m_min?.[1] != null
+      ? `${round(d.temperature_2m_min[1])} – ${round(d.temperature_2m_max[1])}, ${condition(d.weather_code?.[1] ?? 3, true, lang).label}`
+      : null;
+    const when = fmtTime(c.time, data.timezone || place.timezone, data.utc_offset_seconds ?? 0);
+    const tempNow = Math.round(c.temperature_2m);
+    const coolerTonight = low != null && tempNow - Math.round(low) >= 6;
+    const summary = lang === "bn"
+      ? rain != null && rain >= 40
+        ? "বৃষ্টির সম্ভাবনা আছে, বাইরে বের হলে ছাতা সঙ্গে রাখুন।"
+        : tempNow >= 32
+          ? "বাইরে বেশ গরম, পর্যাপ্ত পানি পান করুন।"
+          : coolerTonight
+            ? "এখন আবহাওয়া আরামদায়ক, তবে রাতে আরও ঠান্ডা পড়বে।"
+            : tempNow <= 18
+              ? "আবহাওয়া ঠান্ডা, বাইরে গেলে গরম কাপড় পরুন।"
+              : "আবহাওয়া আরামদায়ক আছে।"
+      : lang === "banglish"
+        ? rain != null && rain >= 40
+          ? "Brishtir sombhabona ache, baire ber hole chhata sathe rakho."
+          : tempNow >= 32
+            ? "Baire besh gorom, porjapto pani khao."
+            : coolerTonight
+              ? "Ekhon abohawa aramdayok, tobe rate aro thanda porbe."
+              : tempNow <= 18
+                ? "Abohawa thanda, baire gele gorom kapor poro."
+                : "Abohawa aramdayok ache."
+        : rain != null && rain >= 40
+          ? "Rain is likely — take an umbrella if you head out."
+          : tempNow >= 32
+            ? "It's quite hot out — stay hydrated."
+            : coolerTonight
+              ? "It's pleasantly warm now, but expect cooler weather tonight!"
+              : tempNow <= 18
+                ? "It's chilly out — dress warmly."
+                : "The weather is comfortable right now.";
+    // Structured payload for the client weather card. The marker line
+    // is parsed by MenovaAI.tsx; the markdown below it is the plain
+    // fallback (old clients / copy-paste / parse failure).
+    const payload = {
+      v: 1,
+      place: placeLabel,
+      intro: t.nowIn(placeLabel).replace(/\*\*/g, ""),
+      liveLabel: t.live,
+      emoji: cond.emoji,
+      temp: round(c.temperature_2m),
+      condition: cond.label,
+      feelsLabel: t.feels,
+      feels: round(c.apparent_temperature),
+      highLabel: t.high,
+      high: high != null ? round(high) : null,
+      lowLabel: t.low,
+      low: low != null ? round(low) : null,
+      rainLabel: t.rain,
+      rain: rain != null ? `${Math.round(rain)}%` : null,
+      conditionLabel: t.conditionLabel,
+      humidityLabel: t.humidity,
+      humidity: `${Math.round(c.relative_humidity_2m)}%`,
+      windLabel: t.wind,
+      wind: `${Math.round(c.wind_speed_10m)} km/h`,
+      tomorrowLabel: t.tomorrow,
+      tomorrow,
+      updated: when ? `${t.updatedAt}: ${when}` : t.updated,
+      summary,
+    };
     const lines = [
+      `<!--menova-weather:${JSON.stringify(payload)}-->`,
       t.nowIn(placeLabel),
       "",
       `### ${cond.emoji} ${round(c.temperature_2m)} — ${cond.label}`,
       "",
-      `| | |`,
-      `|---|---|`,
-      `| 🌡️ ${t.feels} | ${round(c.apparent_temperature)} |`,
+      `- 🌡️ ${t.feels}: ${round(c.apparent_temperature)}`,
     ];
-    if (d?.temperature_2m_max?.[0] != null) lines.push(`| 🔺 ${t.high} | ${round(d.temperature_2m_max[0])} |`);
-    if (d?.temperature_2m_min?.[0] != null) lines.push(`| 🔻 ${t.low} | ${round(d.temperature_2m_min[0])} |`);
-    const rain = d?.precipitation_probability_max?.[0];
-    if (rain != null) lines.push(`| 🌧️ ${t.rain} | ${Math.round(rain)}% |`);
-    lines.push(`| 💧 ${t.humidity} | ${Math.round(c.relative_humidity_2m)}% |`);
-    lines.push(`| 💨 ${t.wind} | ${Math.round(c.wind_speed_10m)} km/h |`);
-    if (d?.temperature_2m_max?.[1] != null && d?.temperature_2m_min?.[1] != null) {
-      const tCond = condition(d.weather_code?.[1] ?? 3, true, lang);
-      lines.push(`| 📅 ${t.tomorrow} | ${round(d.temperature_2m_min[1])} – ${round(d.temperature_2m_max[1])}, ${tCond.label} |`);
-    }
-    const when = fmtTime(c.time, data.timezone || place.timezone, data.utc_offset_seconds ?? 0);
-    lines.push("", `_${t.updated}${when ? ` · ${when}` : ""}_`);
+    if (high != null) lines.push(`- 🔺 ${t.high}: ${round(high)}`);
+    if (low != null) lines.push(`- 🔻 ${t.low}: ${round(low)}`);
+    if (rain != null) lines.push(`- 🌧️ ${t.rain}: ${Math.round(rain)}%`);
+    lines.push(`- 💧 ${t.humidity}: ${Math.round(c.relative_humidity_2m)}%`);
+    lines.push(`- 💨 ${t.wind}: ${Math.round(c.wind_speed_10m)} km/h`);
+    if (tomorrow) lines.push(`- 📅 ${t.tomorrow}: ${tomorrow}`);
+    lines.push("", `_${payload.updated}_`, "", summary);
     return lines.join("\n");
   } catch {
     return null;
