@@ -284,6 +284,10 @@ function isImageGenerationRequest(text: string): boolean {
   return false;
 }
 
+/** Video generation is locked until a working provider is available.
+ *  Flip to false to re-enable the existing generateVideo flow. */
+const VIDEO_COMING_SOON = true;
+
 /** Video-generation intent: "video banao", "make a video of a dog",
  *  "ভিডিও বানিয়ে দাও". Excludes how/what/code questions about video. */
 function isVideoGenerationRequest(text: string): boolean {
@@ -875,7 +879,28 @@ export default function MenovaAI() {
       setInput("");
       setVideoMode(false);
       setAttachment(null);
-      await generateVideo(typed, typed);
+      if (!VIDEO_COMING_SOON) {
+        await generateVideo(typed, typed);
+        return;
+      }
+      const userMsg: Msg = { role: "user", content: typed };
+      const bangla = /[\u0980-\u09FF]/.test(typed) || /\b(banao|banaw|baniye|daw|dao)\b/i.test(typed);
+      const assistant: Msg = {
+        role: "assistant",
+        content: bangla
+          ? "ভিডিও জেনারেশন শীঘ্রই আসছে 🎬 এখনো চালু হয়নি — আপাতত আমি ছবি বানিয়ে দিতে পারি, চাইলে বলো!"
+          : "Video generation is coming soon 🎬 It's not live yet — meanwhile I can create an image for you instead, just ask!",
+      };
+      let chatId = activeId;
+      let baseChats = visibleChats;
+      if (!chatId) {
+        chatId = `c${Date.now().toString(36)}`;
+        baseChats = [{ id: chatId, title: typed.slice(0, 48), messages: [userMsg, assistant], updatedAt: Date.now() }, ...visibleChats];
+        setActiveId(chatId);
+      } else {
+        baseChats = visibleChats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg, assistant], updatedAt: Date.now() } : c));
+      }
+      persist(baseChats);
       return;
     }
     const imageIntent = Boolean(typed) && att?.kind !== "image" &&
@@ -1283,9 +1308,10 @@ export default function MenovaAI() {
                   <span className="maiPlusIcon">🎨</span>
                   <span><b>Create image</b><small>Visualize anything</small></span>
                 </button>
-                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setImageMode(false); setVideoMode(true); taRef.current?.focus(); }}>
+                <button type="button" role="menuitem" disabled={VIDEO_COMING_SOON} aria-disabled={VIDEO_COMING_SOON} className={VIDEO_COMING_SOON ? "maiPlusLocked" : undefined} onClick={() => { if (VIDEO_COMING_SOON) return; setPlusOpen(false); setImageMode(false); setVideoMode(true); taRef.current?.focus(); }}>
                   <span className="maiPlusIcon">🎬</span>
-                  <span><b>Create video</b><small>Bring a scene to life</small></span>
+                  <span><b>Create video {VIDEO_COMING_SOON && <span className="maiSoonBadge">Coming soon</span>}</b><small>{VIDEO_COMING_SOON ? "Video generation is on its way" : "Bring a scene to life"}</small></span>
+                  {VIDEO_COMING_SOON && <span className="maiLockIcon" aria-hidden="true">🔒</span>}
                 </button>
               </div>
             </>
