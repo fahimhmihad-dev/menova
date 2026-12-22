@@ -21,7 +21,7 @@ async function aiAnswer(message: string, history: HistoryItem[], prompt: string)
   const key = process.env.NVIDIA_API_KEY;
   if (!key) return null;
   const base = "https://integrate.api.nvidia.com/v1";
-  const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b";
+  const model = process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash";
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",

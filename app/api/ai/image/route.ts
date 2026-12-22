@@ -187,6 +187,60 @@ export async function POST(req: Request) {
           } else logFail("nim-kontext", res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail("nim-kontext", "exception", e instanceof Error ? e.message : String(e)); }
       }
+      // Real-upload edit fallback (NVIDIA Kontext preview rejects user
+      // uploads). Gated by env keys Fahim adds in Vercel; provider names
+      // never reach the UI. Order: quality edit API, then free img2img.
+      if (process.env.POLLINATIONS_API_KEY) {
+        try {
+          const mime = inputImage.slice(5, inputImage.indexOf(";")) || "image/png";
+          const ext = mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : "png";
+          const form = new FormData();
+          form.append("image", new Blob([Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64")], { type: mime }), `input.${ext}`);
+          form.append("prompt", enhanced);
+          form.append("model", "kontext");
+          form.append("size", "1024x1024");
+          const res = await fetch("https://gen.pollinations.ai/v1/images/edits", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${process.env.POLLINATIONS_API_KEY}` },
+            body: form,
+            signal: AbortSignal.timeout(55000),
+          });
+          if (res.ok) {
+            const ct = res.headers.get("content-type") || "";
+            let raw: Buffer | null = null;
+            if (ct.startsWith("image/")) raw = Buffer.from(await res.arrayBuffer());
+            else {
+              const data = (await res.json().catch(() => null)) as any;
+              const b64 = data?.data?.[0]?.b64_json || data?.b64_json || data?.image;
+              if (typeof b64 === "string" && b64.length > 100) raw = Buffer.from(b64.replace(/^data:image\/\w+;base64,/, ""), "base64");
+            }
+            if (raw && raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+              return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
+            }
+            logFail("edit-api", "no-image", ct);
+          } else logFail("edit-api", res.status, (await res.text().catch(() => "")).slice(0, 250));
+        } catch (e) { logFail("edit-api", "exception", e instanceof Error ? e.message : String(e)); }
+      }
+      if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+        try {
+          const res = await fetch(
+            `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/runwayml/stable-diffusion-v1-5-img2img`,
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
+              body: JSON.stringify({ prompt: enhanced, image_b64: inputImage.slice(inputImage.indexOf(",") + 1), strength: 0.65, guidance: 8, num_steps: 20, seed: seed() }),
+              signal: AbortSignal.timeout(50000),
+            },
+          );
+          if (res.ok) {
+            const raw = Buffer.from(await res.arrayBuffer());
+            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+              return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
+            }
+            logFail("cf-img2img", "no-image", `${raw.length}`);
+          } else logFail("cf-img2img", res.status, (await res.text().catch(() => "")).slice(0, 250));
+        } catch (e) { logFail("cf-img2img", "exception", e instanceof Error ? e.message : String(e)); }
+      }
       await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit unavailable; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
       return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
     }
