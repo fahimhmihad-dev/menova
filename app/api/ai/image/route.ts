@@ -92,7 +92,10 @@ export async function POST(req: Request) {
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
   const plan = planImageRequest(prompt, Boolean(inputImage));
-  const enhanced = enhanceImagePrompt(prompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit");
+  // Upstream image models cap prompts at 800 chars (422 string_too_long);
+  // user prompt is first in the enhanced text, so trimming the tail is safe.
+  const enhancedRaw = enhanceImagePrompt(prompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit");
+  const enhanced = enhancedRaw.length <= 790 ? enhancedRaw : enhancedRaw.slice(0, 790).replace(/\s+\S*$/, "");
   const pollUrl = (model: string) =>
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];

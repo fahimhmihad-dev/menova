@@ -266,19 +266,52 @@ function isImageGenerationRequest(text: string): boolean {
   if (!t || t.length > 500) return false;
   if (/\b(code|function|program|script|tutorial|how to|how do|what is|why|explain|difference)\b|কোড|কীভাবে|কেন/.test(t)
       && !/\b(can you|could you|please)\b/.test(t)) return false;
-  const noun = /\b(image|picture|photo|drawing|illustration|poster|logo|diagram|artwork|wallpaper|chobi|chhobi|photo|poster)\b|ছবি|চিত্র|পোস্টার|লোগো|ডায়াগ্রাম/.test(t);
+  const noun = /\b(image|picture|photo|drawing|illustration|poster|logo|diagram|artwork|wallpaper|portrait|model|chobi|chhobi)\b|ছবি|চিত্র|পোস্টার|লোগো|ডায়াগ্রাম/.test(t);
   const verb = /\b(generate|create|make|draw|design|render|paint|show me|give me|banaw|banao|baniye|banaiya|eke|ankho|daw|dao)\b|বানাও|বানিয়ে|তৈরি কর|আঁকো|এঁকে|দাও/.test(t);
   const ask = /\b(can you|could you|will you|please|plz)\b/.test(t);
   if (noun && (verb || ask)) return true;
+  // Broad visual-subject requests with no image noun:
+  // "make a girl model", "show me a red car", "draw the Eiffel Tower".
+  const nonVisual = /\b(plan|list|website|web ?site|app|application|code|game|calculator|decision|schedule|budget|resume|cv|email|letter|essay|story|poem|song|account|password|money|profit|business|strategy|summary|note|table|chart of accounts)\b/.test(t);
+  const visualSubject = /\b(girl|boy|man|woman|men|women|model|person|people|baby|child|dog|cat|bird|horse|lion|tiger|elephant|animal|car|bike|motorcycle|house|building|city|village|mountain|beach|forest|sunset|sunrise|flower|tree|food|burger|pizza|coffee|dress|saree|outfit|fashion|portrait|face|landscape|scene|character|robot|dragon|superhero|princess|king|queen|actor|actress|singer|player|footballer|cricketer|tower|bridge|mosque|temple|church|palace|garden|park|lake|river|sea|ocean|sky|moon|sun|star|planet|rocket|train|plane|boat|ship|watch|phone|shoe|bag|bottle|product|logo|poster|banner|wallpaper|anime|cartoon|manga|sketch|painting|art)\b|মেয়ে|ছেলে|মানুষ|কুকুর|বিড়াল|গাড়ি|বাড়ি|ফুল|পাহাড়|নদী|সমুদ্র/.test(t);
+  if (!nonVisual && visualSubject &&
+      /^(please\s+)?(can you\s+|could you\s+)?(make|create|generate|draw|design|render|paint|show me|give me)\b/.test(t)) return true;
+  if (!nonVisual && visualSubject && /\b(show me|give me)\s+(a|an|the|some)\b/.test(t)) return true;
   // "generate/draw that/it/eta" with no image noun — context supplies it.
   if (/\b(generate|draw|render|paint)\b[^.?!]{0,24}\b(that|this|it|eta|etar|otar|oita)\b/.test(t)) return true;
   if (/(eta|etar|otar|oita)\b[^.?!]{0,24}\b(banaw|banao|baniye|daw|dao)\b/.test(t)) return true;
   return false;
 }
 
+/** Short follow-up answer ("Casual", "red", "studio") after the
+ *  assistant offered/asked about generating an image. */
+function isImageFollowUp(text: string, history: Msg[]): boolean {
+  const t = text.trim();
+  if (!t || t.length > 60 || t.split(/\s+/).length > 6) return false;
+  if (/\?/.test(t)) return false;
+  const lastAssistant = [...history].reverse().find((m) => m.role === "assistant");
+  if (!lastAssistant) return false;
+  const a = lastAssistant.content.toLowerCase();
+  const offered = /(generate|create|make|draw)[^.]{0,40}(image|picture|photo|it for you)|image of|how would you like (her|him|it|them) to look|style\/vibe|let me know your preference/.test(a);
+  return offered;
+}
+
+/** Never let a text-only reply claim an image was delivered. */
+function stripImageClaim(reply: string): string {
+  if (!/here is your (edited |resized )?image/i.test(reply)) return reply;
+  const cleaned = reply
+    .replace(/here is your (edited |resized )?image[^.\n]*[.!🎨]*/gi, "")
+    .replace(/\n{3,}/g, "\n\n").trim();
+  return cleaned || "I could not create that image just now. Please describe it again and I will generate it for you.";
+}
+
 /** Prompt for a referential request ("image of that"): visualize
  *  the concept/analogy from the recent conversation. */
 function imagePromptFromContext(typed: string, history: Msg[]): string {
+  if (isImageFollowUp(typed, history)) {
+    const prevUser = [...history].reverse().find((m) => m.role === "user")?.content.replace(/^🎨 Create an image:\s*/, "") || "";
+    return `Create an image: ${prevUser}. Chosen style/preference: ${typed}.`.slice(0, 500);
+  }
   const referential = /\b(that|this|it|eta|etar|otar|oita|same)\b|এটা|এটার|ওটা|ওটার/i.test(typed);
   if (!referential || history.length === 0) return typed;
   const recent = history.slice(-4)
@@ -758,13 +791,14 @@ export default function MenovaAI() {
     const att = textRaw === undefined ? attachment : null;
     if ((!typed && !att) || busy) return;
     const editIntent = /\b(edit|change|replace|remove|add|make|turn|convert|enhance|retouch|fix|background|colou?r|style|outfit|dress|hair)\b|bodle|soraw|lagaw|change koro|edit koro|baniye daw|পরিবর্তন|বদলে|সরাও|লাগাও/i.test(typed);
-    const imageIntent = Boolean(typed) && att?.kind !== "image" && isImageGenerationRequest(typed);
+    const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
+      .map(({ image: _img, ...m }) => m);
+    const imageIntent = Boolean(typed) && att?.kind !== "image" &&
+      (isImageGenerationRequest(typed) || isImageFollowUp(typed, historyMsgs));
     if (textRaw === undefined && typed && ((imageMode) || imageIntent || (att?.kind === "image" && att.dataUrl && editIntent))) {
       setInput("");
       setImageMode(false);
       setAttachment(null);
-      const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
-        .map(({ image: _img, ...m }) => m);
       const prompt = att?.kind === "image" ? typed : imagePromptFromContext(typed, historyMsgs);
       await generateImage(prompt, att?.kind === "image" ? att.dataUrl : undefined, typed);
       return;
@@ -855,7 +889,7 @@ export default function MenovaAI() {
         openAuth("login");
         return;
       }
-      reply = data.error === "rate_limited" ? "Please wait a few seconds, then send your message again." : data.reply || "Sorry, no reply was received. Please try again.";
+      reply = stripImageClaim(data.error === "rate_limited" ? "Please wait a few seconds, then send your message again." : data.reply || "Sorry, no reply was received. Please try again.");
     } catch {
       reply = "Sorry, there was a connection problem. Please try again.";
     }
