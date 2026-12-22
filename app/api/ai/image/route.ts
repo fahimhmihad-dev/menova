@@ -4,6 +4,15 @@ import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
 import { logAiEvent } from "@/lib/ai-events";
 import { enhanceImagePrompt } from "@/lib/image-prompt";
+import { planImageRequest, qualityControlImage, isBusyPlaceholder, qcLogLine } from "@/lib/image-orchestrator";
+
+/**
+ * Image architecture: AI Orchestrator (planImageRequest: intent/style/
+ * language) -> Generation Engine (text-to-image provider chain) or
+ * Editing Engine (attached-image chain, never an unrelated generation)
+ * -> Quality Control (qualityControlImage; bad image = retry next
+ * provider). Plan + QC logged to ai_events; providers hidden from UI.
+ */
 
 /** The upstream free tier stamps a small provider watermark in the
  *  bottom-right corner even with nologo=true. Crop the bottom strip
@@ -19,32 +28,6 @@ async function cropWatermark(buf: Buffer): Promise<Buffer> {
     .extract({ left: 0, top: 0, width, height: croppedHeight })
     .jpeg({ quality: 94 })
     .toBuffer();
-}
-
-/** The free upstream sometimes returns HTTP 200 with a branded
- *  "Busy right now" placeholder card instead of the generated image.
- *  Signature: solid cream (#fef8e8) bands across the top and the
- *  lower quarter (where its text/branding sits). A real generation
- *  essentially never has both. Treat as failure, never show it. */
-async function isBusyPlaceholder(buf: Buffer): Promise<boolean> {
-  try {
-    const { data, info } = await sharp(buf).resize(96, 96, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const cream = (x: number, y: number) => {
-      const i = (y * info.width + x) * info.channels;
-      return data[i] > 242 && data[i + 1] > 232 && data[i + 1] < 253 && data[i + 2] > 205 && data[i + 2] < 245 && data[i] - data[i + 2] > 10;
-    };
-    const rowFrac = (y: number) => {
-      let hit = 0;
-      for (let x = 0; x < info.width; x++) if (cream(x, y)) hit++;
-      return hit / info.width;
-    };
-    const hasBand = (y0: number, y1: number) => {
-      let run = 0;
-      for (let y = y0; y < y1; y++) { run = rowFrac(y) > 0.75 ? run + 1 : 0; if (run >= 4) return true; }
-      return false;
-    };
-    return hasBand(0, 16) && hasBand(64, 96);
-  } catch { return false; }
 }
 
 export const dynamic = "force-dynamic";
@@ -108,7 +91,8 @@ export async function POST(req: Request) {
 
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
-  const enhanced = enhanceImagePrompt(prompt, Boolean(inputImage));
+  const plan = planImageRequest(prompt, Boolean(inputImage));
+  const enhanced = enhanceImagePrompt(prompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit");
   const pollUrl = (model: string) =>
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];
@@ -117,20 +101,26 @@ export async function POST(req: Request) {
     console.error(`[menova-ai-image] ${provider} failed status=${status} ${detail}`.slice(0, 400));
   };
 
-  async function success(buf: Buffer, crop: boolean) {
+  async function success(buf: Buffer, crop: boolean): Promise<NextResponse | null> {
+    // Quality Control gate: reject bad images so the engine retries
+    // the next provider instead of showing them.
+    const qc = await qualityControlImage(buf);
+    if (!qc.ok) { logFail("qc", qc.reasons.join(","), `${qc.width}x${qc.height} ${qc.format} ${qc.bytes}B`); return null; }
     let out: Buffer = buf;
     let wasCropped = !crop;
     if (crop) {
       try { out = await cropWatermark(buf); wasCropped = true; } catch { wasCropped = false; }
     }
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: attempts.length ? `attempts: ${attempts.join(" | ")}`.slice(0,900) : undefined, latencyMs: Date.now() - startedAt });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${attempts.length ? `; attempts: ${attempts.join(" | ")}` : ""}`.slice(0,900), latencyMs: Date.now() - startedAt });
     return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, quota });
   }
 
-  async function successPng(buf: Buffer) {
+  async function successPng(buf: Buffer): Promise<NextResponse | null> {
+    const qc = await qualityControlImage(buf);
+    if (!qc.ok) { logFail("qc", qc.reasons.join(","), `${qc.width}x${qc.height} ${qc.format} ${qc.bytes}B`); return null; }
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: attempts.length ? `attempts: ${attempts.join(" | ")}`.slice(0,900) : undefined, latencyMs: Date.now() - startedAt });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${attempts.length ? `; attempts: ${attempts.join(" | ")}` : ""}`.slice(0,900), latencyMs: Date.now() - startedAt });
     return NextResponse.json({ image: `data:image/png;base64,${buf.toString("base64")}`, cropped: true, quota });
   }
 
@@ -142,7 +132,7 @@ export async function POST(req: Request) {
         try {
           const res = await fetch("https://engine.prod.bria-api.com/v2/image/edit/remove_background", { method: "POST", headers: { "Content-Type": "application/json", api_token: process.env.BRIA_API_TOKEN }, body: JSON.stringify({ image: b64in, sync: true }), signal: AbortSignal.timeout(45000) });
           if (res.ok) { const d:any = await res.json().catch(()=>null); const url = d?.result?.image_url || d?.result?.url || d?.image_url;
-            if (url) { const ir = await fetch(url); if (ir.ok) return successPng(Buffer.from(await ir.arrayBuffer())); }
+            if (url) { const ir = await fetch(url); if (ir.ok) { const r = await successPng(Buffer.from(await ir.arrayBuffer()));; if (r) return r; } }
             logFail("bria-rmbg","no-url",JSON.stringify(d).slice(0,150));
           } else logFail("bria-rmbg",res.status,(await res.text().catch(()=>"")).slice(0,200));
         } catch(e){ logFail("bria-rmbg","exception",e instanceof Error?e.message:String(e)); }
@@ -179,7 +169,7 @@ export async function POST(req: Request) {
               if (ct.startsWith("image/")) raw = Buffer.from(await res.arrayBuffer());
               else { const d:any = await res.json().catch(()=>null); const b64=d?.result?.image||d?.image; if (b64) raw=Buffer.from(b64,"base64"); }
               if (raw && raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
-                return success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw), false);
+                { const r = await success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw), false); if (r) return r; }
               logFail(`cf-${model}`,"no-image",ct);
             } else logFail(`cf-${model}`,res.status,(await res.text().catch(()=>"")).slice(0,250));
           } catch(e){ logFail(`cf-${model}`,"exception",e instanceof Error?e.message:String(e)); }
@@ -193,7 +183,7 @@ export async function POST(req: Request) {
                 signal: AbortSignal.timeout(50000)});
             if (res.ok) { const raw=Buffer.from(await res.arrayBuffer());
               if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
-                return success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false);
+                { const r = await success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false); if (r) return r; }
               logFail(`cf-${model.split("/").pop()}`,"no-image",`${raw.length}`);
             } else logFail(`cf-${model.split("/").pop()}`,res.status,(await res.text().catch(()=>"")).slice(0,200));
           } catch(e){ logFail(`cf-${model.split("/").pop()}`,"exception",e instanceof Error?e.message:String(e)); }
@@ -227,7 +217,7 @@ export async function POST(req: Request) {
               if (typeof b64 === "string" && b64.length > 100) raw = Buffer.from(b64.replace(/^data:image\/\w+;base64,/, ""), "base64");
             }
             if (raw && raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
-              return success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false);
+              { const r = await success(await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw), false); if (r) return r; }
             }
             logFail("edit-api", "no-image", ct);
           } else logFail("edit-api", res.status, (await res.text().catch(() => "")).slice(0, 250));
@@ -251,7 +241,7 @@ export async function POST(req: Request) {
             const b64 = parts.find((x:any)=>x?.inlineData?.data)?.inlineData?.data;
             if (b64) { const raw=Buffer.from(b64,"base64");
               if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
-                return success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false);
+                { const r = await success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false); if (r) return r; }
               logFail("edit-fallback","bad-image",`${raw.length}`);
             } else logFail("edit-fallback","no-image",JSON.stringify(d).slice(0,200));
           } else logFail("edit-fallback",res.status,(await res.text().catch(()=>"")).slice(0,250));
@@ -289,7 +279,7 @@ export async function POST(req: Request) {
               const raw = Buffer.from(b64, "base64");
               if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
                 const jpeg = await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw);
-                return success(jpeg, false);
+                { const r = await success(jpeg, false); if (r) return r; }
               }
               logFail(`nim-${cfg.model}`, "bad-image", `${raw.length}`);
             } else logFail(`nim-${cfg.model}`, "no-image", JSON.stringify(data).slice(0, 200));
@@ -319,7 +309,7 @@ export async function POST(req: Request) {
             const raw = Buffer.from(b64, "base64");
             if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
               const jpeg = await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw);
-              return success(jpeg, false);
+              { const r = await success(jpeg, false); if (r) return r; }
             }
             logFail("cloudflare-image", "bad-image", `${raw.length}`);
           } else logFail("cloudflare-image", "no-image", JSON.stringify(data).slice(0, 200));
@@ -337,7 +327,7 @@ export async function POST(req: Request) {
           const buf = Buffer.from(await res.arrayBuffer());
           if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
             if (await isBusyPlaceholder(buf)) { logFail(`pollinations-${model}`, "busy-placeholder", `${buf.length}`); continue; }
-            return success(buf, true);
+            { const r = await success(buf, true); if (r) return r; }
           }
           logFail(`pollinations-${model}`, "oversize", `${buf.length}`);
         } else {
@@ -362,7 +352,7 @@ export async function POST(req: Request) {
           const buf = Buffer.from(await res.arrayBuffer());
           if (buf.length > 0 && !(await isBusyPlaceholder(buf))) {
             const jpeg = await sharp(buf).jpeg({ quality: 94 }).toBuffer().catch(() => buf);
-            return success(jpeg, false);
+            { const r = await success(jpeg, false); if (r) return r; }
           }
           logFail("hf-router", "bad-image", `${buf.length}`);
         } else logFail("hf-router", res.status, (await res.text().catch(() => "")).slice(0, 200));

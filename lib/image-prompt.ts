@@ -1,3 +1,5 @@
+import { imageSystemPrompt } from "./image-system";
+
 export type ImageStyle =
   | "diagram" | "logo" | "poster" | "product" | "anime" | "cartoon"
   | "architecture" | "landscape" | "fashion" | "food" | "animal"
@@ -12,11 +14,11 @@ const RULES: [ImageStyle, RegExp][] = [
   ["product", /\b(product|packshot|ecommerce|e-commerce|gadget|bottle|watch|shoes?|handbag|perfume|headphones?|smartphone|packaging)\b/i],
   ["architecture", /\b(architecture|architectural|building|house|villa|interior|room design|office design|mosque|bridge|skyscraper|floor plan)\b/i],
   ["food", /\b(food|burger|pizza|biryani|rice dish|curry|cake|dessert|coffee cup|restaurant dish|meal|breakfast|lunch|dinner plate)\b/i],
-  ["animal", /\b(dog|cat|bird|horse|lion|tiger|elephant|snake|owl|fish|rabbit|panda|animal|wildlife|pet)\b/i],
+  ["animal", /\b(dog|cat|bird|horse|lion|tiger|elephant|snake|owl|fish|rabbit|panda|animal|wildlife|pet|kukur|biral|pakhi|ghora|bagh|hati|sap|mach)\b|কুকুর|বিড়াল|পাখি|ঘোড়া|বাঘ|হাতি|সাপ|মাছ/i],
   ["fashion", /\b(fashion|outfit|dress|saree|hijab style|model wearing|clothing|streetwear|runway)\b/i],
   ["landscape", /\b(landscape|mountain|beach|forest|sunset|sunrise|village|cityscape|nature scene|waterfall|lake|river|skyline)\b/i],
   ["abstract", /\b(abstract|geometric art|gradient art|wallpaper|background texture|pattern design)\b/i],
-  ["portrait", /\b(portrait|man|woman|boy|girl|person|people|face|selfie|human|male|female)\b/i],
+  ["portrait", /\b(portrait|man|woman|boy|girl|person|people|face|selfie|human|male|female|manush|meye|chele|mohila|purush)\b|মানুষ|মেয়ে|ছেলে|মহিলা|পুরুষ/i],
 ];
 
 export function classifyImagePrompt(prompt: string): ImageStyle {
@@ -41,16 +43,17 @@ const DIRECTIVES: Record<ImageStyle, string> = {
   photo: "candid natural photograph, full subject visible in its real environment with space around it, soft natural daylight, shot on a DSLR with a 35mm lens at a natural distance, true-to-life colours, realistic textures, accurate proportions, looks like an unedited real photo, no extreme close-up unless requested, no studio portrait look, no glossy AI look, no oversaturated colours, no distorted proportions, no artifacts, no watermark",
 };
 
-export function enhanceImagePrompt(prompt: string, isEdit = false): string {
+export function enhanceImagePrompt(prompt: string, isEdit = false, mode?: "generate" | "edit" | "reference"): string {
+  const system = imageSystemPrompt(mode ?? (isEdit ? "edit" : "generate"));
   if (isEdit) {
-    return `${prompt}. Edit only what was requested; preserve the subject's identity, face, pose and overall composition unless asked to change them. Match the original style, natural lighting and shadows, accurate anatomy and hands, realistic textures, no plastic skin, no distorted hands or faces, accurate readable text, no watermark, no artifacts`;
+    return `${prompt}. ${system}`;
   }
   const style = classifyImagePrompt(prompt);
   // Respect an explicit close-up/headshot/studio/macro request instead of
   // fighting it with the default candid wide-scene directives.
   if ((style === "photo" || style === "animal" || style === "portrait") &&
       /\b(close[- ]?up|headshot|studio|macro|passport photo|face only)\b/i.test(prompt)) {
-    return `${prompt}, natural realistic photograph, soft natural lighting, true-to-life colours, realistic textures, accurate anatomy and proportions, no glossy AI look, no plastic skin, no distorted face, hands or proportions, no watermark`;
+    return `${prompt}. ${system} Natural realistic photograph, soft natural lighting, true-to-life colours, realistic textures, accurate anatomy and proportions, no glossy AI look, no plastic skin, no distorted face, hands or proportions, no watermark`;
   }
-  return `${prompt}, ${DIRECTIVES[style]}`;
+  return `${prompt}, ${DIRECTIVES[style]}. ${system}`;
 }
