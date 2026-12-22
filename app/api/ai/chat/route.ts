@@ -4,7 +4,7 @@ import { getSupabase } from "@/lib/supabase";
 import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday } from "@/lib/web-grounding";
 import { logAiEvent } from "@/lib/ai-events";
 import { isWeatherQuestion, weatherReply } from "@/lib/weather";
-import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContainMemory, memoryCommand, isBanglaText, isBanglishText } from "@/lib/ai-memory";
+import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContainMemory, memoryCommand, extractDeterministicMemories, isBanglaText, isBanglishText } from "@/lib/ai-memory";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -169,6 +169,26 @@ export async function POST(req: Request) {
     );
   }
 
+  // Learn deterministically first (name / address-form / language /
+  // style / city in EN, Bangla, Banglish) so saving never depends on
+  // a model extraction call, and the reply already knows the fact.
+  // memoryUpdated tells the client to show the "Memory Updated"
+  // badge instead of leaving the user guessing whether it saved.
+  let memories = await getMemories(userId);
+  let memoryUpdated = 0;
+  if (!image) {
+    const deterministic = extractDeterministicMemories(message);
+    if (deterministic.length) {
+      const saved = await saveMemories(userId, deterministic);
+      memories = await getMemories(userId);
+      // Badge confirms the fact is stored — including when it was
+      // already known (repeating it must not look like a failure).
+      const present = deterministic.every((d) =>
+        memories.some((mm) => mm.memory.toLowerCase() === d.memory.toLowerCase()));
+      if (saved > 0 || present) memoryUpdated += Math.max(saved, 1);
+    }
+  }
+
   // Live weather: answered directly with real data (Open-Meteo,
   // no key). No city named -> Dhaka, Bangladesh. Never reply
   // "I don't have live access" to a weather question.
@@ -177,7 +197,7 @@ export async function POST(req: Request) {
     if (weather) {
       const quota = await incrementAiUsage();
       await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: "primary", success: true, error: "live weather", latencyMs: Date.now() - startedAt });
-      return NextResponse.json({ reply: weather, quota }, { headers: { "x-menova-provider": "primary" } });
+      return NextResponse.json({ reply: weather, quota, memoryUpdated }, { headers: { "x-menova-provider": "primary" } });
     }
     // Fetch failed: fall through to the model chain with grounding.
   }
@@ -188,8 +208,15 @@ export async function POST(req: Request) {
   if (memCmd) {
     const bn = isBanglaText(message), banglish = !bn && isBanglishText(message);
     let replyText = "";
-    if (memCmd.type === "list") {
-      const mems = await getMemories(userId);
+    if (memCmd.type === "name") {
+      const nameMem = memories.find((mm) => /^user'?s name is /i.test(mm.memory));
+      const name = nameMem?.memory.replace(/^user'?s name is /i, "").trim();
+      const tui = memories.some((mm) => /addressed as 'tui'/i.test(mm.memory));
+      replyText = name
+        ? (bn ? `তোমার নাম ${name} 😊` : banglish ? (tui ? `Tor nam ${name} 😊` : `Tomar nam ${name} 😊`) : `Your name is ${name} 😊`)
+        : (bn ? "তোমার নাম এখনো জানি না — বললেই মনে রেখে দেব 😊" : banglish ? "Tomar nam ekhono jani na — bollei mone rekhe dibo 😊" : "I don't know your name yet — tell me and I'll remember it 😊");
+    } else if (memCmd.type === "list") {
+      const mems = memories;
       replyText = mems.length
         ? (bn ? `আপনার সম্পর্কে যা মনে রেখেছি 🧠\n${mems.map((m) => `• ${m.memory}`).join("\n")}\n\nকিছু ভুল থাকলে বলুন, ঠিক করে নেব। "সব ভুলে যাও" বললে সব মুছে ফেলব।`
           : banglish ? `Tomar somporke ja mone rekhechi 🧠\n${mems.map((m) => `• ${m.memory}`).join("\n")}\n\nKichu vul thakle bolo, thik kore nibo. "Sob bhule jao" bolle sob muche felbo.`
@@ -207,7 +234,7 @@ export async function POST(req: Request) {
         : (bn ? "সেরকম কিছু আমার মনে রাখা ছিল না।" : banglish ? "Serokom kichu amar mone rakha chilo na." : "I didn't have anything like that saved.");
     }
     await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: "primary", success: true, error: "memory command", latencyMs: Date.now() - startedAt });
-    return NextResponse.json({ reply: replyText, quota: await getAiQuota() }, { headers: { "x-menova-provider": "primary" } });
+    return NextResponse.json({ reply: replyText, quota: await getAiQuota(), memoryUpdated }, { headers: { "x-menova-provider": "primary" } });
   }
 
   const before = await getAiQuota();
@@ -247,7 +274,6 @@ export async function POST(req: Request) {
 
   // Live web grounding for date-sensitive questions (current PM,
   // news, prices, weather...) so answers don't go stale.
-  const memories = await getMemories(userId);
   let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.${memoryPromptBlock(memories)}`;
   if (!image && needsWebGrounding(message)) {
     try {
@@ -367,46 +393,48 @@ export async function POST(req: Request) {
         reply:
 "Sorry, Menova AI is busy right now. Please try again in a little while.",
         quota,
+        memoryUpdated,
       },
       { status: 502, headers: { "x-menova-provider": providerUsed } },
     );
   }
 
-  // Learn from this message: extract durable facts/preferences and
-  // store them per account (best-effort, bounded, never blocks reply
-  // on failure). Only when the message looks memory-worthy.
+  // Learn more from this message via model extraction (richer facts
+  // deterministic patterns miss). Best-effort, bounded, tries the
+  // next provider if the first fails; saved count feeds the badge.
   if (!image && mayContainMemory(message) && textProviders.length) {
-    try {
-      const p = textProviders[0];
-      const res = await fetch(`${p.base}/chat/completions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
-        body: JSON.stringify({
-          model: p.model, temperature: 0, max_tokens: 300,
-          messages: [
-            { role: "system", content: `Extract durable facts/preferences about the USER from their message for long-term memory: name, city, job/business, projects, goals, likes/dislikes, preferred language or answer style, important dates. Only clear, lasting facts stated by the user — no guesses, no one-off requests, no passwords/OTPs/card numbers/keys. Reply ONLY with a JSON array like [{"memory":"User's name is X","category":"identity"}] (max 4, each under 120 chars, written in English, third person). If nothing durable, reply []. Already remembered: ${memories.map((m) => m.memory).join("; ") || "nothing"}. Do not repeat already-remembered facts.` },
-            { role: "user", content: message.slice(0, 2000) },
-          ],
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-      if (res.ok) {
+    for (const p of textProviders.slice(0, 2)) {
+      try {
+        const res = await fetch(`${p.base}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
+          body: JSON.stringify({
+            model: p.model, temperature: 0, max_tokens: 300,
+            messages: [
+              { role: "system", content: `Extract durable facts/preferences about the USER from their message for long-term memory: name, city, job/business, projects, goals, likes/dislikes, preferred language, address form (tui/tumi/apni) or answer style, important dates. The user may write English, Bangla script, or Banglish (Roman Bangla) in any word order — examples: "Mihad nam amar" means the user's name is Mihad; "tui kore bolle hobe" means they prefer to be addressed as 'tui'; "ami Gazipur e thaki" means they live in Gazipur. Only clear, lasting facts stated by the user — no guesses, no one-off requests, no passwords/OTPs/card numbers/keys. Reply ONLY with a JSON array like [{"memory":"User's name is X","category":"identity"}] (max 4, each under 120 chars, written in English, third person). If nothing durable, reply []. Already remembered: ${memories.map((m) => m.memory).join("; ") || "nothing"}. Do not repeat already-remembered facts.` },
+              { role: "user", content: message.slice(0, 2000) },
+            ],
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) { console.error("[menova-ai] memory extraction failed", res.status); continue; }
         const data = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[] };
-        const raw = data.choices?.[0]?.message?.content || "[]";
+        const raw = (data.choices?.[0]?.message?.content || "[]").replace(/```(?:json)?/gi, "");
         const jsonMatch = raw.match(/\[[\s\S]*\]/);
         if (jsonMatch) {
           const items = JSON.parse(jsonMatch[0]) as { memory: string; category?: string }[];
-          if (Array.isArray(items)) await saveMemories(userId, items.slice(0, 4));
+          if (Array.isArray(items) && items.length) memoryUpdated += await saveMemories(userId, items.slice(0, 4));
         }
-      }
-    } catch { /* learning is best-effort */ }
+        break;
+      } catch (e) { console.error("[menova-ai] memory extraction error", String(e).slice(0, 200)); }
+    }
   }
 
   const quota = await incrementAiUsage();
   await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: providerUsed, success: true, error: imageRejected ? "attached image could not be processed" : "", latencyMs: Date.now() - startedAt });
   console.log("[menova-ai] reply served", { provider: providerUsed });
   return NextResponse.json(
-    { reply: cleanGroundedReply(reply), quota },
+    { reply: cleanGroundedReply(reply), quota, memoryUpdated },
     { headers: { "x-menova-provider": providerUsed } },
   );
 }

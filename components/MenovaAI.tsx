@@ -17,7 +17,7 @@ import { loadChatImages, pruneChatImages, saveChatImages } from "@/lib/chat-imag
  *  message thread with markdown + code copy, rounded composer.
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
-interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string }
+interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean }
 interface Attachment { kind: "image" | "text"; name: string; dataUrl?: string; text?: string }
 interface Chat { id: string; title: string; messages: Msg[]; updatedAt: number }
 interface Quota { limit: number; used: number; remaining: number; resetAt: string; tracked: boolean }
@@ -339,7 +339,7 @@ function imagePromptFromContext(typed: string, history: Msg[]): string {
   return `Create a clear visual illustration/diagram of the concept explained in this conversation (visualize the main idea or analogy, with simple labels if helpful):\n${recent}\nUser request: ${typed}`;
 }
 
-type LoadingKind = "image" | "edit" | "text" | "video";
+type LoadingKind = "image" | "edit" | "text" | "video" | "memory";
 interface LoadingState { label: string; kind: LoadingKind; startedAt: number }
 
 /** Contextual loading label from the request itself. */
@@ -1019,7 +1019,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = visibleChats.find((c) => c.id === chatId);
-      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
+      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, memoryUpdated: _mu, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
       baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
@@ -1031,6 +1031,7 @@ export default function MenovaAI() {
     setStreaming(null);
 
     let reply = "";
+    let memorySavedCount = 0;
     try {
       const sb = getBrowserSupabase();
       const { data: sessionData } = sb
@@ -1046,7 +1047,7 @@ export default function MenovaAI() {
       // NOT auto-retry failures here (that stacked past the network
       // limit and looked stuck). Only retry our own rate limit.
       let res: Response | null = null;
-      let data: { reply?: string; quota?: Quota; error?: string } = {};
+      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number } = {};
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           res = await fetch("/api/ai/chat", {
@@ -1070,6 +1071,7 @@ export default function MenovaAI() {
       }
       if (!res) throw new Error("network");
       if (data.quota) setQuota(data.quota);
+      memorySavedCount = data.memoryUpdated || 0;
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false);
         setLoading(null);
@@ -1083,7 +1085,14 @@ export default function MenovaAI() {
     } catch {
       reply = "Sorry, there was a connection problem. Please try again.";
     }
+    const memorySaved = memorySavedCount > 0;
     setProgress(100);
+    if (memorySaved) {
+      // Replace the thinking animation with a Memory Updated badge
+      // so the user can see the fact was actually saved.
+      setLoading({ label: "Memory Updated", kind: "memory", startedAt: Date.now() });
+      await new Promise((r) => setTimeout(r, 1600));
+    }
     setBusy(false);
     setLoading(null);
 
@@ -1093,7 +1102,7 @@ export default function MenovaAI() {
       persist(
         baseChats.map((c) =>
           c.id === chatId
-            ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply }], updatedAt: Date.now() }
+            ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply, ...(memorySaved ? { memoryUpdated: true } : {}) }], updatedAt: Date.now() }
             : c,
         ),
       );
@@ -1113,7 +1122,7 @@ export default function MenovaAI() {
     persist(
       baseChats.map((c) =>
         c.id === chatId
-          ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply }], updatedAt: Date.now() }
+          ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply, ...(memorySaved ? { memoryUpdated: true } : {}) }], updatedAt: Date.now() }
           : c,
       ),
     );
@@ -1279,6 +1288,7 @@ export default function MenovaAI() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/brand/icon.webp" alt="Menova AI" width={30} height={30} className="maiAvatar" />
                     <div className="maiAnswer">
+                      {m.memoryUpdated && <span className="maiMemoryBadge" role="status">🧠 Memory Updated <b aria-hidden="true">✓</b></span>}
                       <Markdown text={m.content} />
                       {m.image && (
                         <>
@@ -1311,7 +1321,11 @@ export default function MenovaAI() {
                 <div className="maiRow assistant">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/brand/icon.webp" alt="" width={30} height={30} className="maiAvatar" />
-                  {loading.kind === "text" ? (
+                  {loading.kind === "memory" ? (
+                    <div className="maiLoadingText" role="status" aria-label="Memory Updated">
+                      <span className="maiMemoryBadge maiMemoryBadgeBig">🧠 Memory Updated <b aria-hidden="true">✓</b></span>
+                    </div>
+                  ) : loading.kind === "text" ? (
                     <div className="maiLoadingText" role="status" aria-label={`${loading.label}…`}>
                       <span className="maiLoadingLabel">{loading.label}<span className="maiLoadingDots"><i /><i /><i /></span></span>
                       {progress >= 35 && <span className="maiProgressPill">{progress}%</span>}

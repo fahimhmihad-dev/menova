@@ -44,24 +44,39 @@ const SECRET_RE = /(password|otp|pin code|card number|cvv|secret key|api key|প
 
 export async function saveMemories(userId: string, items: { memory: string; category?: string }[]): Promise<number> {
   try {
-    const sb = admin(); if (!sb || !userId || !items.length) return 0;
+    const sb = admin();
+    if (!sb) { console.error("[menova-ai] memory save skipped: service key/url not configured"); return 0; }
+    if (!userId || !items.length) return 0;
     const existing = await getMemories(userId);
     const seen = new Set(existing.map((m) => m.memory.toLowerCase().trim()));
     const fresh = items
       .map((i) => ({ memory: (i.memory || "").trim().slice(0, 240), category: (i.category || "general").slice(0, 40) }))
       .filter((i) => i.memory.length >= 4 && !SECRET_RE.test(i.memory) && !seen.has(i.memory.toLowerCase()));
     if (!fresh.length) return 0;
-    const { error } = await sb.from("ai_memories")
-      .insert(fresh.map((f) => ({ user_id: userId, memory: f.memory, category: f.category })));
-    if (error) return 0;
+    // Single-valued facts replace their older value instead of
+    // piling up contradictions (old name / old address-form).
+    const replaceRes = [
+      ...(fresh.some((f) => /^user'?s name is /i.test(f.memory)) ? [/^user'?s name is /i] : []),
+      ...(fresh.some((f) => /addressed as '/i.test(f.memory)) ? [/addressed as '/i] : []),
+      ...(fresh.some((f) => /^user lives in /i.test(f.memory)) ? [/^user lives in /i] : []),
+    ];
+    for (const re of replaceRes) {
+      const stale = existing.filter((m) => re.test(m.memory)).map((m) => m.id);
+      if (stale.length) await sb.from("ai_memories").delete().in("id", stale).eq("user_id", userId);
+    }
+    const { data, error } = await sb.from("ai_memories")
+      .insert(fresh.map((f) => ({ user_id: userId, memory: f.memory, category: f.category })))
+      .select("id");
+    if (error) { console.error("[menova-ai] memory insert failed", error.message); return 0; }
+    if (!data?.length) { console.error("[menova-ai] memory insert returned no rows"); return 0; }
     // Cap: prune oldest beyond MAX_MEMORIES.
     const all = await getMemories(userId);
     if (all.length > MAX_MEMORIES) {
       const excess = all.slice(MAX_MEMORIES).map((m) => m.id);
       await sb.from("ai_memories").delete().in("id", excess).eq("user_id", userId);
     }
-    return fresh.length;
-  } catch { return 0; }
+    return data.length;
+  } catch (e) { console.error("[menova-ai] memory save failed", String(e).slice(0, 300)); return 0; }
 }
 
 export async function forgetMemories(userId: string, match?: string): Promise<number> {
@@ -80,14 +95,91 @@ export async function forgetMemories(userId: string, match?: string): Promise<nu
   } catch { return 0; }
 }
 
-/** Cheap heuristic: only spend an extraction call when the message
- *  looks like it carries a durable fact/preference (EN/Bangla/Banglish). */
+const NAME_STOP = new Set(["ki", "kemon", "valo", "bhalo", "ekjon", "ekta", "the", "a", "an", "not", "very", "so", "happy", "sad", "tired", "busy", "fine", "ok", "okay", "here", "there", "sorry", "sure", "ready", "new", "student", "teacher", "developer", "কী", "কেমন", "ভালো", "একজন"]);
+function cleanName(raw: string): string | null {
+  const words = raw.replace(/[.,!?;:"'()]/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 3);
+  // Stop at filler words that follow the name in a sentence.
+  const cut = words.findIndex((w) => /^(ami|amar|theke|thaki|bolo|bolba|hobe|and|ar|ebong|from|live|study|work|আমি|আমার|থেকে|থাকি|বলো|হবে|আর|এবং)$/i.test(w));
+  const kept = (cut === 0 ? [] : cut > 0 ? words.slice(0, cut) : words);
+  if (!kept.length || kept.some((w) => NAME_STOP.has(w.toLowerCase()) || !/^[\p{L}][\p{L}\p{M}'-]*$/u.test(w))) return null;
+  return kept.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
+/** Deterministic extraction for the common durable facts, so saving
+ *  never depends on a model call succeeding. Covers English, Bangla
+ *  script and Banglish word orders, e.g. "Mihad nam amar",
+ *  "amar nam Mihad", "tui kore bolle hobe", "আমার নাম মিহাদ".
+ *  Model extraction still runs afterwards for anything richer. */
+export function extractDeterministicMemories(message: string): { memory: string; category: string }[] {
+  const m = ` ${message.trim()} `;
+  const out: { memory: string; category: string }[] = [];
+  const add = (memory: string, category: string) => {
+    if (!out.some((o) => o.memory.toLowerCase() === memory.toLowerCase())) out.push({ memory, category });
+  };
+  // --- name ---
+  const namePatterns = [
+    /\bmy name is\s+([A-Za-z][A-Za-z' -]{0,40})/i,
+    /\bcall me\s+([A-Za-z][A-Za-z' -]{0,40})/i,
+    /\bamar nam\s+([A-Za-z][A-Za-z' -]{0,40})/i,
+    /\bnam amar\s+([A-Za-z][A-Za-z' -]{0,40})/i,
+    /\b([A-Za-z][A-Za-z' -]{0,40}?)\s+nam amar\b/i,
+    /\bamake\s+([A-Za-z][A-Za-z' -]{0,40}?)\s+bole (?:dako|dakba|dakbe|dakis)\b/i,
+    /আমার নাম\s+([\u0980-\u09FF][\u0980-\u09FF -]{0,40})/,
+    /([\u0980-\u09FF][\u0980-\u09FF -]{0,40}?)\s+আমার নাম/,
+    /আমাকে\s+([\u0980-\u09FF][\u0980-\u09FF -]{0,40}?)\s+বলে (?:ডাকো|ডাকবে|ডাকিস)/,
+  ];
+  for (const re of namePatterns) {
+    const hit = m.match(re);
+    const name = hit && cleanName(hit[1]);
+    if (name) { add(`User's name is ${name}`, "identity"); break; }
+  }
+  // --- how to address the user (tui / tumi / apni) ---
+  const addr = m.match(/\b(tui|tumi|apni)\s+kore\s+(?:bolle|bolo|bolba|bolbe|bolis|bolun|kotha bolo|kotha bolba)\b/i)
+    || m.match(/(তুই|তুমি|আপনি)\s+করে\s+(?:বললে|বলো|বলবে|বলিস|বলুন|কথা বলো|কথা বলুন)/);
+  if (addr) {
+    const form = { "তুই": "tui", "তুমি": "tumi", "আপনি": "apni" }[addr[1]] || addr[1].toLowerCase();
+    const tone = form === "tui" ? "very informal/friendly" : form === "tumi" ? "friendly" : "formal/respectful";
+    add(`User prefers to be addressed as '${form}' (${tone}) in Bangla/Banglish`, "preference");
+  }
+  // --- preferred reply language ---
+  if (/\b(banglay|bangla te|bangla script e)\s+(bolo|bolba|reply|answer|likho)\b/i.test(m) || /বাংলায়\s+(বলো|বলুন|লিখো|উত্তর)/.test(m))
+    add("User prefers replies in Bangla script", "preference");
+  else if (/\bbanglish e\s+(bolo|bolba|reply|answer|likho)\b/i.test(m))
+    add("User prefers replies in Banglish (Roman Bangla)", "preference");
+  else if (/\benglish e\s+(bolo|bolba|reply|answer|likho)\b/i.test(m) || /\breply in english\b/i.test(m))
+    add("User prefers replies in English", "preference");
+  // --- answer style ---
+  if (/\b(short|choto|chhoto)\s+(e\s+)?(answer|reply|bolo|bolba|likho)\b/i.test(m) || /\bshort answer (pochondo|chai|dio)\b/i.test(m) || /ছোট করে (বলো|লিখো|উত্তর)/.test(m))
+    add("User prefers short answers", "preference");
+  if (/\b(details e|boro kore|bistarito)\s+(bolo|bolba|likho|answer|bujhiye)\b/i.test(m) || /বিস্তারিত (বলো|লিখো|বুঝিয়ে)/.test(m))
+    add("User prefers detailed answers", "preference");
+  if (/\bemoji\s+(dio na|use koro na|lagbe na)\b/i.test(m) || /ইমোজি (দিও না|ব্যবহার করো না)/.test(m))
+    add("User prefers no emojis in replies", "preference");
+  // --- city ---
+  const city = m.match(/\bami\s+([A-Za-z][A-Za-z -]{1,30}?)(?:e|te|y)\s+thaki\b/i)
+    || m.match(/\bi live in\s+([A-Za-z][A-Za-z -]{1,30})/i)
+    || m.match(/আমি\s+([\u0980-\u09FF][\u0980-\u09FF -]{1,30}?)(?:এ|তে|য়)\s+থাকি/);
+  const cityName = city && cleanName(city[1]);
+  if (cityName) add(`User lives in ${cityName}`, "identity");
+  // --- explicit remember ---
+  const rem = message.match(/(?:mone rekho|মনে রেখো|remember that|remember)\s*[:,-]?\s*(.{4,160})/i);
+  if (rem && !/^(ki|what|amar nam ki)/i.test(rem[1].trim()))
+    add(`User asked to remember: ${rem[1].trim().replace(/\s+/g, " ").slice(0, 160)}`, "general");
+  return out.slice(0, 4);
+}
+
+/** Cheap heuristic: only spend a model extraction call when the
+ *  message looks like it carries a durable fact/preference
+ *  (EN/Bangla/Banglish). Word-boundary based so short messages like
+ *  "Mihad nam amar" and "tui kore bolle hobe" are not missed. */
 export function mayContainMemory(message: string): boolean {
-  if (message.length < 8 || message.length > 2000) return false;
-  return /(my name|i am|i'm|ami |amar |আমি|আমার|i live|thaki|থাকি|i like|i love|i hate|i prefer|pochondo|পছন্দ|valo lage|ভালো লাগে|remember|mone rekho|মনে রেখো|from now|ekhon theke|এখন থেকে|always|sob somoy|সবসময়|never|kokhono|কখনো|my (job|work|business|shop|website|project|goal|dream|age|city|district|university|school|college)|kaj kori|কাজ করি|business|dokane|দোকান|call me|dako|ডাকো|bangla(y|te)? (bolo|reply|answer)|english e (bolo|reply)|short (e|answer)|boro kore|details e)/i.test(message);
+  if (message.length < 4 || message.length > 2000) return false;
+  if (extractDeterministicMemories(message).length) return true;
+  return /\b(my name|i am|i'm|ami|amar|nam|i live|thaki|i like|i love|i hate|i prefer|pochondo|valo lage|remember|mone rekho|from now|ekhon theke|always|sob somoy|never|kokhono|kaj kori|business|dokane|call me|dako|tui|tumi|apni|bolo|bolba|bolle)\b|আমি|আমার|নাম|থাকি|পছন্দ|ভালো লাগে|মনে রেখো|এখন থেকে|সবসময়|কখনো|কাজ করি|দোকান|ডাকো|তুই|তুমি|আপনি|বলো/i.test(message);
 }
 
 export type MemoryCommand =
+  | { type: "name" }
   | { type: "list" }
   | { type: "forget-all" }
   | { type: "forget"; match: string }
@@ -95,6 +187,7 @@ export type MemoryCommand =
 
 export function memoryCommand(message: string): MemoryCommand {
   const m = message.trim();
+  if (/^(kire\s+|ki re\s+|hey\s+|hi\s+)?(amar nam ki|amar naam ki|what is my name|what'?s my name|আমার নাম কী|আমার নাম কি)\s*\??$/i.test(m)) return { type: "name" };
   if (/(what do you remember|what.*you know about me|amar somporke ki (jano|mone)|আমার সম্পর্কে কী|কী মনে রেখেছ|ki ki mone rekhecho|show.*memor|tomar memory)/i.test(m)) return { type: "list" };
   if (/(forget everything|forget all|sob bhule jao|সব ভুলে যাও|memory (clear|delete|muche)|মেমোরি মুছে)/i.test(m)) return { type: "forget-all" };
   const f = m.match(/(?:forget|bhule jao|ভুলে যাও)\s+(?:that\s+|je\s+|যে\s+)?(.{3,120})/i);

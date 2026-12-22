@@ -1546,6 +1546,17 @@ html[data-theme="dark"] .maiImageLoading .maiProgressPill{background:rgba(11,31,
 .maiRow.assistant:has(.maiLoadingText) .maiAvatar,.maiRow.assistant:has(.maiImageLoading) .maiAvatar{animation:maiAvatarPulse 2.2s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.maiImageLoading,.maiLoadingDots i{animation:none}}
 
+/* Memory Updated badge — shown instead of the thinking animation
+   when a fact/preference was saved, and kept on that reply. */
+@keyframes maiMemoryPop{0%{opacity:0;transform:translateY(8px) scale(.82)}55%{opacity:1;transform:translateY(-2px) scale(1.06)}75%{transform:translateY(0) scale(.98)}100%{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes maiMemoryShine{from{background-position:180% 0}to{background-position:-80% 0}}
+@keyframes maiMemoryCheck{0%{opacity:0;transform:scale(.2) rotate(-30deg)}60%{opacity:1;transform:scale(1.35) rotate(8deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+.maiMemoryBadge{display:inline-flex;align-items:center;gap:7px;margin:2px 0 10px;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:700;letter-spacing:.01em;color:#9a3418;border:1px solid #ffc9ae;background-image:linear-gradient(105deg,#fff1e9 35%,#ffe0cf 50%,#fff1e9 65%);background-size:220% 100%;box-shadow:0 4px 14px rgba(234,72,29,.18);animation:maiMemoryPop .55s cubic-bezier(.2,1.4,.4,1) both,maiMemoryShine 1.6s ease-in-out .2s 2}
+.maiMemoryBadge b{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#ea481d;color:#fff;font-size:11px;line-height:1;animation:maiMemoryCheck .5s cubic-bezier(.2,1.6,.4,1) .25s both}
+.maiMemoryBadgeBig{font-size:15.5px;padding:10px 20px;margin:0}
+html[data-theme="dark"] .maiMemoryBadge{color:#ffb59d;border-color:#6e3a24;background-image:linear-gradient(105deg,#2c1c14 35%,#4a2817 50%,#2c1c14 65%);box-shadow:0 4px 16px rgba(234,72,29,.28)}
+@media(prefers-reduced-motion:reduce){.maiMemoryBadge,.maiMemoryBadge b{animation:none}}
+
 /* Menova AI — generated image card + editor */
 .maiGenWrap{position:relative;max-width:420px;width:100%;margin-top:10px}
 .maiGenWrap .maiGenImg{margin-top:0;max-width:100%}
