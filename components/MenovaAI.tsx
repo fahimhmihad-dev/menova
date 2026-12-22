@@ -376,6 +376,7 @@ export default function MenovaAI() {
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [attachError, setAttachError] = useState("");
   const [imageMode, setImageMode] = useState(false);
+  const [videoMode, setVideoMode] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
@@ -870,8 +871,9 @@ export default function MenovaAI() {
     const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
       .map(({ image: _img, ...m }) => m);
-    if (textRaw === undefined && typed && att?.kind !== "image" && isVideoGenerationRequest(typed)) {
+    if (textRaw === undefined && typed && att?.kind !== "image" && (videoMode || isVideoGenerationRequest(typed))) {
       setInput("");
+      setVideoMode(false);
       setAttachment(null);
       await generateVideo(typed, typed);
       return;
@@ -1234,6 +1236,12 @@ export default function MenovaAI() {
               
             </p>
           )}
+          {videoMode && (
+            <div className="maiAttachPreview maiImageModeChip">
+              <span className="maiAttachName">🎬 Create video mode — describe it, then send</span>
+              <button type="button" aria-label="Turn off video mode" onClick={() => setVideoMode(false)}>✕</button>
+            </div>
+          )}
           {imageMode && (
             <div className="maiAttachPreview maiImageModeChip">
               <span className="maiAttachName">🎨 Create image mode — describe it, then send</span>
@@ -1271,9 +1279,13 @@ export default function MenovaAI() {
                   <span className="maiPlusIcon">🗂️</span>
                   <span><b>Add from library</b><small>Browse and search your files</small></span>
                 </button>
-                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setImageMode(true); taRef.current?.focus(); }}>
+                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setVideoMode(false); setImageMode(true); taRef.current?.focus(); }}>
                   <span className="maiPlusIcon">🎨</span>
                   <span><b>Create image</b><small>Visualize anything</small></span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setImageMode(false); setVideoMode(true); taRef.current?.focus(); }}>
+                  <span className="maiPlusIcon">🎬</span>
+                  <span><b>Create video</b><small>Bring a scene to life</small></span>
                 </button>
               </div>
             </>
@@ -1292,7 +1304,7 @@ export default function MenovaAI() {
               ref={taRef}
               value={input}
               rows={1}
-              placeholder={quotaOut ? "Public quota used up — resets at midnight" : imageMode ? "Describe the image you want…" : "How can I help you today?"}
+              placeholder={quotaOut ? "Public quota used up — resets at midnight" : videoMode ? "Describe the video you want…" : imageMode ? "Describe the image you want…" : "How can I help you today?"}
               onChange={(e) => {
                 setInput(e.target.value);
                 e.target.style.height = "auto";
@@ -1311,7 +1323,7 @@ export default function MenovaAI() {
               title={imageMode ? "Image mode on — describe your image" : "Create an image"}
               aria-label="Create an image"
               aria-pressed={imageMode}
-              onClick={(e) => { e.stopPropagation(); if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); else { setImageMode(!imageMode); taRef.current?.focus(); } }}
+              onClick={(e) => { e.stopPropagation(); if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); else { setVideoMode(false); setImageMode(!imageMode); taRef.current?.focus(); } }}
             >
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="9" cy="9" r="2" /><path d="m21 15-4.5-4.5L6 21" />
