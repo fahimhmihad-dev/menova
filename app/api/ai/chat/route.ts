@@ -177,6 +177,7 @@ export async function POST(req: Request) {
   }
 
   let reply: string | null = null;
+  let providerUsed: "primary" | "fallback" | "none" = "none";
   let upstreamStatus = 0;
   let imageRejected = false;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -222,6 +223,7 @@ export async function POST(req: Request) {
             ? content.map((part) => part?.text || "").join("")
             : ""
         ).trim() || null;
+        if (text) providerUsed = provider.id;
         if (!text) console.error("[menova-ai] upstream empty reply", { provider: provider.id, status: res.status, withImage, imageBytes: image.length });
         return { text, status: res.status, retryable: !text };
       }
@@ -294,10 +296,14 @@ export async function POST(req: Request) {
             : "Sorry, Menova AI cannot reply right now. Please try again in a little while.",
         quota,
       },
-      { status: upstreamStatus === 429 ? 429 : 502 },
+      { status: upstreamStatus === 429 ? 429 : 502, headers: { "x-menova-provider": providerUsed } },
     );
   }
 
   const quota = await incrementAiUsage();
-  return NextResponse.json({ reply: cleanGroundedReply(reply), quota });
+  console.log("[menova-ai] reply served", { provider: providerUsed });
+  return NextResponse.json(
+    { reply: cleanGroundedReply(reply), quota },
+    { headers: { "x-menova-provider": providerUsed } },
+  );
 }
