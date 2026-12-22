@@ -130,6 +130,36 @@ export async function POST(req: Request) {
   }
 
   try {
+    // 0) Cloudflare Workers AI (flux-1-schnell) when configured — reliable
+    //    free allowance, no watermark. Graceful skip if env missing.
+    const cfAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const cfToken = process.env.CLOUDFLARE_API_TOKEN;
+    if (cfAccount && cfToken) {
+      try {
+        const res = await fetch(
+          `https://api.cloudflare.com/client/v4/accounts/${cfAccount}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfToken}` },
+            body: JSON.stringify({ prompt, steps: 4 }),
+            signal: AbortSignal.timeout(45000),
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json().catch(() => null)) as any;
+          const b64 = data?.result?.image;
+          if (b64) {
+            const raw = Buffer.from(b64, "base64");
+            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+              const jpeg = await sharp(raw).jpeg({ quality: 90 }).toBuffer().catch(() => raw);
+              return success(jpeg, false);
+            }
+            logFail("cloudflare-image", "bad-image", `${raw.length}`);
+          } else logFail("cloudflare-image", "no-image", JSON.stringify(data).slice(0, 200));
+        } else logFail("cloudflare-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
+      } catch (e) { logFail("cloudflare-image", "exception", e instanceof Error ? e.message : String(e)); }
+    }
+
     // 1) Primary: image model on the same server-side AI key (no watermark,
     //    no shared-network free limit). Model name stays server-side only.
     const aiKey = process.env.AI_API_KEY;
