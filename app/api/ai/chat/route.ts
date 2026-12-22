@@ -4,6 +4,7 @@ import { getSupabase } from "@/lib/supabase";
 import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday } from "@/lib/web-grounding";
 import { logAiEvent } from "@/lib/ai-events";
 import { isWeatherQuestion, weatherReply } from "@/lib/weather";
+import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContainMemory, memoryCommand, isBanglaText, isBanglishText } from "@/lib/ai-memory";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -181,6 +182,34 @@ export async function POST(req: Request) {
     // Fetch failed: fall through to the model chain with grounding.
   }
 
+  // Per-user memory commands: "what do you remember about me?",
+  // "forget X", "forget everything" (EN/Bangla/Banglish).
+  const memCmd = !image ? memoryCommand(message) : null;
+  if (memCmd) {
+    const bn = isBanglaText(message), banglish = !bn && isBanglishText(message);
+    let replyText = "";
+    if (memCmd.type === "list") {
+      const mems = await getMemories(userId);
+      replyText = mems.length
+        ? (bn ? `আপনার সম্পর্কে যা মনে রেখেছি 🧠\n${mems.map((m) => `• ${m.memory}`).join("\n")}\n\nকিছু ভুল থাকলে বলুন, ঠিক করে নেব। "সব ভুলে যাও" বললে সব মুছে ফেলব।`
+          : banglish ? `Tomar somporke ja mone rekhechi 🧠\n${mems.map((m) => `• ${m.memory}`).join("\n")}\n\nKichu vul thakle bolo, thik kore nibo. "Sob bhule jao" bolle sob muche felbo.`
+          : `Here's what I remember about you 🧠\n${mems.map((m) => `• ${m.memory}`).join("\n")}\n\nTell me if anything is wrong and I'll fix it. Say "forget everything" to clear it all.`)
+        : (bn ? "এখনো আপনার সম্পর্কে কিছু মনে রাখিনি। নিজের সম্পর্কে কিছু বলুন — নাম, পছন্দ, কাজ — আমি মনে রেখে পরের বার থেকে সেভাবেই কথা বলব 😊"
+          : banglish ? "Ekhono tomar somporke kichu mone rakhi nai. Nijer somporke kichu bolo — nam, pochondo, kaj — ami mone rekhe porer bar theke sevabei kotha bolbo 😊"
+          : "I haven't saved anything about you yet. Tell me about yourself — your name, preferences, work — and I'll remember it for our future chats 😊");
+    } else if (memCmd.type === "forget-all") {
+      const n = await forgetMemories(userId);
+      replyText = bn ? `ঠিক আছে, আপনার সম্পর্কে মনে রাখা সবকিছু (${n}টি) মুছে ফেলেছি।` : banglish ? `Thik ache, tomar somporke mone rakha sobkichu (${n}ta) muche felechi.` : `Done — I've forgotten everything I remembered about you (${n} item${n === 1 ? "" : "s"}).`;
+    } else {
+      const n = await forgetMemories(userId, memCmd.match);
+      replyText = n
+        ? (bn ? "ঠিক আছে, সেটা ভুলে গেছি।" : banglish ? "Thik ache, seta bhule gechi." : "Okay, I've forgotten that.")
+        : (bn ? "সেরকম কিছু আমার মনে রাখা ছিল না।" : banglish ? "Serokom kichu amar mone rakha chilo na." : "I didn't have anything like that saved.");
+    }
+    await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: "primary", success: true, error: "memory command", latencyMs: Date.now() - startedAt });
+    return NextResponse.json({ reply: replyText, quota: await getAiQuota() }, { headers: { "x-menova-provider": "primary" } });
+  }
+
   const before = await getAiQuota();
   const geminiKey = process.env.AI_API_KEY;
   const nvidiaKey = process.env.NVIDIA_API_KEY;
@@ -218,7 +247,8 @@ export async function POST(req: Request) {
 
   // Live web grounding for date-sensitive questions (current PM,
   // news, prices, weather...) so answers don't go stale.
-  let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.`;
+  const memories = await getMemories(userId);
+  let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.${memoryPromptBlock(memories)}`;
   if (!image && needsWebGrounding(message)) {
     try {
       const [results, facts] = await Promise.all([searchWeb(message), liveFacts(message)]);
@@ -340,6 +370,36 @@ export async function POST(req: Request) {
       },
       { status: 502, headers: { "x-menova-provider": providerUsed } },
     );
+  }
+
+  // Learn from this message: extract durable facts/preferences and
+  // store them per account (best-effort, bounded, never blocks reply
+  // on failure). Only when the message looks memory-worthy.
+  if (!image && mayContainMemory(message) && textProviders.length) {
+    try {
+      const p = textProviders[0];
+      const res = await fetch(`${p.base}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
+        body: JSON.stringify({
+          model: p.model, temperature: 0, max_tokens: 300,
+          messages: [
+            { role: "system", content: `Extract durable facts/preferences about the USER from their message for long-term memory: name, city, job/business, projects, goals, likes/dislikes, preferred language or answer style, important dates. Only clear, lasting facts stated by the user — no guesses, no one-off requests, no passwords/OTPs/card numbers/keys. Reply ONLY with a JSON array like [{"memory":"User's name is X","category":"identity"}] (max 4, each under 120 chars, written in English, third person). If nothing durable, reply []. Already remembered: ${memories.map((m) => m.memory).join("; ") || "nothing"}. Do not repeat already-remembered facts.` },
+            { role: "user", content: message.slice(0, 2000) },
+          ],
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[] };
+        const raw = data.choices?.[0]?.message?.content || "[]";
+        const jsonMatch = raw.match(/\[[\s\S]*\]/);
+        if (jsonMatch) {
+          const items = JSON.parse(jsonMatch[0]) as { memory: string; category?: string }[];
+          if (Array.isArray(items)) await saveMemories(userId, items.slice(0, 4));
+        }
+      }
+    } catch { /* learning is best-effort */ }
   }
 
   const quota = await incrementAiUsage();
