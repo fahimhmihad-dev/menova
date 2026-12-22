@@ -2,6 +2,7 @@ import { register } from "node:module";
 register("./ts-resolver.mjs", import.meta.url);
 const { classifyImagePrompt, enhanceImagePrompt } = await import("../lib/image-prompt.ts");
 const { planImageRequest, qualityControlImage } = await import("../lib/image-orchestrator.ts");
+const { isAttachedImageEditRequest, needsEnglishTranslation, translateBanglaInstruction } = await import("../lib/image-intent.ts");
 const cases = [
  ["graph of sinx","diagram"],["draw y = x^2 parabola","diagram"],["bar chart of sales","diagram"],
  ["logo for a coffee shop","logo"],["app icon for fitness","logo"],
@@ -45,5 +46,27 @@ const sys=enhanceImagePrompt("a dog");
 if(!/Menova AI's image engine/.test(sys)||!/never invent text/.test(sys)||!/বাংলা/.test(sys)){console.log("SYSTEM FAIL",sys);fail++;}
 const qcBad=await qualityControlImage(Buffer.from("not an image"));
 if(qcBad.ok){console.log("QC FAIL bad accepted");fail++;}
+// Bangla/Banglish attached-image edit routing + translation (2026-12-22 bug)
+const editCases=[
+ ["ছেঁড়া শার্ট বানাও ওর গায়ের",true],["ব্যাকগ্রাউন্ড বদলে সমুদ্র সৈকত বানাও",true],
+ ["ব্যাকগ্রাউন্ড সরাও",true],["chera shirt banaw or gaye",true],
+ ["pichoner background bodle beach banaw",true],["background soriye daw",true],
+ ["make his shirt torn",true],["change the background to a beach",true],
+ ["এই ছবিতে কে আছে?",false],["ei chobi niye caption likho",false],
+ ["What is in this image?",false],["hello",false],["ছবিটা বর্ণনা করো",false],
+];
+for(const [p,exp] of editCases){ const got=isAttachedImageEditRequest(p);
+  if(got!==exp){console.log("EDIT INTENT FAIL",p,exp,got);fail++;} }
+const trCases=[
+ ["ছেঁড়া শার্ট বানাও ওর গায়ের",/torn ripped shirt/],
+ ["ব্যাকগ্রাউন্ড বদলে সমুদ্র সৈকত বানাও",/change the background to.*beach/],
+ ["ব্যাকগ্রাউন্ড সরাও",/remove the background, transparent background/],
+ ["chera shirt banaw or gaye",/torn ripped shirt/],
+ ["background soriye daw",/remove the background, transparent background/],
+];
+for(const [p,re] of trCases){ const got=translateBanglaInstruction(p);
+  if(!re.test(got)||/[\u0980-\u09FF]/.test(got)){console.log("TRANSLATE FAIL",p,"=>",got);fail++;} }
+if(!needsEnglishTranslation("ছেঁড়া শার্ট বানাও")||!needsEnglishTranslation("chera shirt banaw")||needsEnglishTranslation("make his shirt torn")){
+  console.log("NEEDS TRANSLATION FAIL");fail++; }
 console.log(fail?`${fail} failures`:`all ${cases.length} classification + enhancement + orchestrator/QC checks passed`);
 process.exit(fail?1:0);

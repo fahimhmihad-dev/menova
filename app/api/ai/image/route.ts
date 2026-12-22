@@ -4,7 +4,56 @@ import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
 import { logAiEvent } from "@/lib/ai-events";
 import { enhanceImagePrompt } from "@/lib/image-prompt";
-import { planImageRequest, qualityControlImage, isBusyPlaceholder, qcLogLine } from "@/lib/image-orchestrator";
+import { planImageRequest, detectImageLanguage, qualityControlImage, isBusyPlaceholder, qcLogLine } from "@/lib/image-orchestrator";
+import { needsEnglishTranslation, translateBanglaInstruction } from "@/lib/image-intent";
+
+/**
+ * Bangla/Banglish image instructions are translated to English
+ * internally before the image/edit model sees them (the edit model
+ * does not understand Bangla, so "ছেঁড়া শার্ট বানাও" produced
+ * nothing useful while "make his shirt torn" worked). Model
+ * translation first, dictionary fallback; provider names never
+ * reach the UI and the user's original text stays in the chat.
+ */
+async function translateInstruction(prompt: string): Promise<string> {
+  if (!needsEnglishTranslation(prompt)) return prompt;
+  const providers: { base: string; key: string; model: string }[] = [];
+  if (process.env.AI_API_KEY) providers.push({
+    base: (process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, ""),
+    key: process.env.AI_API_KEY,
+    model: process.env.AI_MODEL || "gemini-2.5-flash",
+  });
+  if (process.env.NVIDIA_API_KEY) providers.push({
+    base: "https://integrate.api.nvidia.com/v1",
+    key: process.env.NVIDIA_API_KEY,
+    model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash",
+  });
+  for (const p of providers) {
+    try {
+      const res = await fetch(`${p.base}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
+        body: JSON.stringify({
+          model: p.model,
+          temperature: 0,
+          max_tokens: 200,
+          messages: [
+            { role: "system", content: "Translate the user's Bengali or Banglish image generation/editing instruction into one clear English imperative sentence for an image model. Preserve names, colours, objects and any quoted text exactly as written. Output only the English instruction, nothing else." },
+            { role: "user", content: prompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) continue;
+      const d: any = await res.json().catch(() => null);
+      const out = String(d?.choices?.[0]?.message?.content || "").trim().replace(/^["']|["']$/g, "");
+      // Accept only a plausible English instruction (quoted Bangla
+      // poster text may legitimately remain inside quotes).
+      if (out.length >= 3 && out.length <= 400 && /[a-zA-Z]{3,}/.test(out)) return out;
+    } catch { /* fall through to next provider / dictionary */ }
+  }
+  return translateBanglaInstruction(prompt);
+}
 
 /**
  * Image architecture: AI Orchestrator (planImageRequest: intent/style/
@@ -91,10 +140,12 @@ export async function POST(req: Request) {
 
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
-  const plan = planImageRequest(prompt, Boolean(inputImage));
+  // English instruction for the models; original kept for logging/UI.
+  const englishPrompt = await translateInstruction(prompt);
+  const plan = { ...planImageRequest(englishPrompt, Boolean(inputImage)), language: detectImageLanguage(prompt) };
   // Upstream image models cap prompts at 800 chars (422 string_too_long);
   // user prompt is first in the enhanced text, so trimming the tail is safe.
-  const enhancedRaw = enhanceImagePrompt(prompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit");
+  const enhancedRaw = enhanceImagePrompt(englishPrompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit");
   const enhanced = enhancedRaw.length <= 790 ? enhancedRaw : enhancedRaw.slice(0, 790).replace(/\s+\S*$/, "");
   const pollUrl = (model: string) =>
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -129,7 +180,7 @@ export async function POST(req: Request) {
 
   try {
     // Background removal special case
-    if (inputImage && /remove (the )?background|background remove|transparent background|bg remove/i.test(prompt)) {
+    if (inputImage && /remove (the )?background|background remove|transparent background|bg remove/i.test(englishPrompt)) {
       const b64in = inputImage.slice(inputImage.indexOf(",") + 1);
       if (process.env.BRIA_API_TOKEN) {
         try {

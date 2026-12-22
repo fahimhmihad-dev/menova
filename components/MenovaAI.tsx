@@ -8,6 +8,7 @@ import PasswordInput from "@/components/PasswordInput";
 import { getBrowserSupabase, friendlyAuthError } from "@/lib/supabase-browser";
 import { useBotCheck } from "@/components/BotCheck";
 import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
+import { isAttachedImageEditRequest } from "@/lib/image-intent";
 
 /** Menova AI (/ai) — ChatGPT-style chat interface in Menova branding.
  *  Sidebar (new chat, localStorage history, live daily quota widget),
@@ -790,7 +791,10 @@ export default function MenovaAI() {
     if (requireLogin()) return;
     const att = textRaw === undefined ? attachment : null;
     if ((!typed && !att) || busy) return;
-    const editIntent = /\b(edit|change|replace|remove|add|make|turn|convert|enhance|retouch|fix|background|colou?r|style|outfit|dress|hair)\b|bodle|soraw|lagaw|change koro|edit koro|baniye daw|পরিবর্তন|বদলে|সরাও|লাগাও/i.test(typed);
+    // Attached image + instruction = edit in English, Bangla or
+    // Banglish ("ছেঁড়া শার্ট বানাও" must route like "make his shirt
+    // torn"); only questions/writing tasks stay in text chat.
+    const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
       .map(({ image: _img, ...m }) => m);
     const imageIntent = Boolean(typed) && att?.kind !== "image" &&
