@@ -246,7 +246,11 @@ export async function POST(req: Request) {
           } else logFail("edit-api", res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail("edit-api", "exception", e instanceof Error ? e.message : String(e)); }
       }
-      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit unavailable; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
+      const flagged = /flagged|safety|nsfw|content[_ -]?(filter|policy|moderation)|moderation|blocked|inappropriate|nudity|explicit/i.test(attempts.join(" | "));
+      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit ${flagged ? "flagged" : "unavailable"}; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
+      if (flagged) {
+        return NextResponse.json({ error: "edit_flagged", reply: "This image was flagged by safety filter, try another image", quota: await getAiQuota() }, { status: 422 });
+      }
       return NextResponse.json({ error: "edit_unavailable", reply: "Sorry, I could not edit that image right now. Please try again in a little while.", quota: await getAiQuota() }, { status: 502 });
     }
 
@@ -262,7 +266,8 @@ export async function POST(req: Request) {
           const res = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${cfg.model}`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-            body: JSON.stringify({ prompt: enhanced, width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, seed: seed(), samples: 1 }),
+            // No seed: klein endpoints reject it (422 extra_forbidden).
+            body: JSON.stringify({ prompt: enhanced, width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, samples: 1 }),
             signal: AbortSignal.timeout(cfg.timeout),
           });
           if (res.ok) {
