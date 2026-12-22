@@ -1289,7 +1289,7 @@ html[data-theme="dark"] .maiGenImg{border-color:#24465f}
 .maiPlusMenu button:hover{background:#f5f5f5}
 .maiPlusMenu b{display:block;font-size:14.5px;font-weight:600;color:#0d0d0d}
 .maiPlusMenu small{display:block;font-size:12.5px;color:var(--gray);margin-top:1px}
-.maiPlusIcon{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:10px;background:#f4f6f8;font-size:17px}
+.maiPlusIcon{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:10px;background:#f4f6f8;font-size:17px;color:#0d0d0d}
 .maiLibraryCard{position:relative;width:100%;max-width:560px;max-height:84vh;overflow:auto;background:#fff;border-radius:24px;padding:30px 28px 24px;box-shadow:0 30px 80px rgba(11,18,32,.35)}
 .maiLibraryCard h2{font-size:24px;font-weight:600;letter-spacing:-.02em;color:#0d0d0d;margin-bottom:4px}
 .maiLibrarySearch{width:100%;border:1px solid #d9d9d9;border-radius:12px;padding:12px 14px;font-size:15px;margin:8px 0 16px;background:#fff;color:#0d0d0d;outline:none}
@@ -1306,7 +1306,7 @@ html[data-theme="dark"] .maiGenImg{border-color:#24465f}
 html[data-theme="dark"] .maiPlusMenu{background:#102a42;border-color:#24465f}
 html[data-theme="dark"] .maiPlusMenu button:hover{background:#1a3a56}
 html[data-theme="dark"] .maiPlusMenu b{color:#f2f8fc}
-html[data-theme="dark"] .maiPlusIcon{background:#1a3a56}
+html[data-theme="dark"] .maiPlusIcon{background:#1a3a56;color:#ececec}
 html[data-theme="dark"] .maiLibraryCard{background:#102a42}
 html[data-theme="dark"] .maiLibraryCard h2{color:#f2f8fc}
 html[data-theme="dark"] .maiLibrarySearch{background:#0e2740;border-color:#2a4f6e;color:#eaf3f9}

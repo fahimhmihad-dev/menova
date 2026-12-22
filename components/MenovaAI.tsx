@@ -372,6 +372,7 @@ export default function MenovaAI() {
   const [sharedMsg, setSharedMsg] = useState("");
   const [now, setNow] = useState<Date | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const limitShownRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -678,13 +679,21 @@ export default function MenovaAI() {
     }
   }
 
-  async function onFileChosen(file: File | undefined) {
+  async function onFileChosen(file: File | undefined, fromCamera = false) {
     setAttachError("");
     if (!file) return;
-    const isImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
-    const isText = /\.(txt|md)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown";
-    if (!isImage && !isText) { setAttachError("Only JPG, PNG, WebP images and .txt / .md files are supported."); return; }
-    if (isImage && file.size > 4 * 1024 * 1024) { setAttachError("Image is too large. Please choose an image under 4 MB."); return; }
+    // Camera captures arrive as JPEG on most phones but can be HEIC/PNG
+    // elsewhere; accept any image type and let shrinkImage normalise it
+    // to a 1024px JPEG, so the same edit/recognise flow handles it.
+    const isImage = file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+    const isText = !isImage && (/\.(txt|md)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown");
+    if (!isImage && !isText) { setAttachError("Only images and .txt / .md files are supported."); return; }
+    // Phone camera photos are routinely over 4 MB; they are shrunk
+    // before sending, so only reject truly huge files.
+    if (isImage && file.size > 25 * 1024 * 1024) { setAttachError("Image is too large. Please choose an image under 25 MB."); return; }
+    const displayName = fromCamera && (!file.name || /^image\.\w+$/i.test(file.name))
+      ? `Camera photo ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.jpg`
+      : file.name;
     if (isText && file.size > 512 * 1024) { setAttachError("Text file is too large. Please choose a file under 512 KB."); return; }
     try {
       if (isImage) {
@@ -695,12 +704,12 @@ export default function MenovaAI() {
           r.readAsDataURL(file);
         });
         const shrunk = await shrinkImage(dataUrl);
-        setAttachment({ kind: "image", name: file.name, dataUrl: shrunk });
-        saveToLibrary({ kind: "image", name: file.name, dataUrl: shrunk });
+        setAttachment({ kind: "image", name: displayName, dataUrl: shrunk });
+        saveToLibrary({ kind: "image", name: displayName, dataUrl: shrunk });
       } else {
         const text = await file.text();
-        setAttachment({ kind: "text", name: file.name, text: text.slice(0, 12000) });
-        saveToLibrary({ kind: "text", name: file.name, text: text.slice(0, 12000) });
+        setAttachment({ kind: "text", name: displayName, text: text.slice(0, 12000) });
+        saveToLibrary({ kind: "text", name: displayName, text: text.slice(0, 12000) });
       }
       taRef.current?.focus();
     } catch {
@@ -1173,6 +1182,15 @@ export default function MenovaAI() {
                   <span className="maiPlusIcon">📎</span>
                   <span><b>Add photos &amp; files</b><small>Upload from computer (Ctrl+U)</small></span>
                 </button>
+                <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); cameraRef.current?.click(); }}>
+                  <span className="maiPlusIcon">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                      <circle cx="12" cy="13" r="4" />
+                    </svg>
+                  </span>
+                  <span><b>Take photo</b><small>Use your camera — then ask or edit</small></span>
+                </button>
                 <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setLibrarySearch(""); setLibraryOpen(true); }}>
                   <span className="maiPlusIcon">🗂️</span>
                   <span><b>Add from library</b><small>Browse and search your files</small></span>
@@ -1186,6 +1204,9 @@ export default function MenovaAI() {
           )}
           <div className="maiComposer" onClick={() => { if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); }}>
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,.txt,.md,text/plain,text/markdown" hidden onChange={(e) => { onFileChosen(e.target.files?.[0]); e.target.value = ""; }} />
+            {/* capture="environment" opens the rear camera on mobile;
+                desktop browsers ignore it and show the file picker. */}
+            <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFileChosen(e.target.files?.[0], true); e.target.value = ""; }} />
             <button type="button" className="maiAttach" title="Add photos, files or create an image" aria-label="Add attachment" aria-haspopup="menu" aria-expanded={plusOpen} onClick={(e) => { e.stopPropagation(); if (quotaOut) setLimitOpen(true); else if (!user) openAuth("login"); else setPlusOpen(!plusOpen); }}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
