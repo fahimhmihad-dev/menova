@@ -21,6 +21,11 @@ const checks=[
  ["logo for shop",/flat vector/,/photorealistic/],
  ["anime girl",/anime/,/photorealistic professional/],
  ["poster text Sale",/exact accurate/,null],
+ ["create a image of a dog",/candid natural photograph.*whole animal fully visible.*35mm.*no extreme close-up.*no glossy AI look/,/studio portrait photography|professional wildlife/],
+ ["a woman smiling in a park",/candid natural photograph.*35mm.*no studio portrait/,/shallow depth of field, ultra detailed/],
+ ["a red car on road",/candid natural photograph.*full subject visible.*35mm/,/ultra detailed/],
+ ["product photo of perfume bottle",/studio lighting/,/candid natural/],
+ ["close-up portrait of a man",/natural realistic photograph/,/no extreme close-up/],
 ];
 for(const [p,yes,no] of checks){const e=enhanceImagePrompt(p); if(!yes.test(e)||(no&&no.test(e))){console.log("ENH FAIL",p,e);fail++;}}
 console.log(fail?`${fail} failures`:`all ${cases.length} classification + enhancement checks passed`);

@@ -35,10 +35,10 @@ const DIRECTIVES: Record<ImageStyle, string> = {
   landscape: "breathtaking landscape photography, natural lighting, rich atmospheric depth, true-to-life colours, sharp detail from foreground to horizon, no people unless requested, no watermark",
   fashion: "professional fashion photography, stylish outfit clearly visible, natural pose, accurate anatomy and hands, realistic fabric texture, editorial lighting, no plastic skin, no distorted hands, no watermark",
   food: "professional food photography, appetizing fresh ingredients, natural window light, realistic textures and steam where suitable, styled plating, shallow depth of field, no people, no text, no watermark",
-  animal: "professional wildlife/pet photography, accurate animal anatomy and fur/feather detail, natural habitat or clean background, sharp focus on eyes, natural lighting, no humans, no distorted limbs, no watermark",
+  animal: "candid natural photograph, the whole animal fully visible in its natural environment with space around it, relaxed natural pose and expression, soft natural daylight, shot on a DSLR with a 35mm lens at a natural distance, true-to-life colours, realistic fur/feather texture, accurate animal anatomy and proportions, no extreme close-up, no giant head filling the frame, no studio portrait, no plain studio backdrop, no glossy AI look, no oversaturated colours, no distorted limbs or proportions, no humans unless requested, no watermark",
   abstract: "premium abstract art, balanced composition, harmonious colour palette, clean shapes and gradients, high detail, no text, no people, no watermark",
-  portrait: "photorealistic professional portrait photography, natural lighting and realistic shadows, accurate anatomy and hands, realistic skin texture, no plastic skin, true-to-life colours, shallow depth of field, ultra detailed, no distorted face or hands, no watermark",
-  photo: "photorealistic professional photography, natural lighting and realistic shadows, accurate anatomy where relevant, realistic textures, true-to-life colours, ultra detailed, sharp focus, no artifacts, no watermark",
+  portrait: "candid natural photograph of a real person in a real everyday environment, relaxed natural pose and expression, full subject visible with surroundings, soft natural daylight, shot on a DSLR with a 35mm lens at a natural distance, true-to-life colours, realistic skin texture with natural imperfections, accurate anatomy, hands and proportions, no extreme close-up, no studio portrait, no plain studio backdrop, no glossy AI look, no plastic or airbrushed skin, no distorted face, hands or proportions, no watermark",
+  photo: "candid natural photograph, full subject visible in its real environment with space around it, soft natural daylight, shot on a DSLR with a 35mm lens at a natural distance, true-to-life colours, realistic textures, accurate proportions, looks like an unedited real photo, no extreme close-up unless requested, no studio portrait look, no glossy AI look, no oversaturated colours, no distorted proportions, no artifacts, no watermark",
 };
 
 export function enhanceImagePrompt(prompt: string, isEdit = false): string {
@@ -46,5 +46,11 @@ export function enhanceImagePrompt(prompt: string, isEdit = false): string {
     return `${prompt}. Edit only what was requested; preserve the subject's identity, face, pose and overall composition unless asked to change them. Match the original style, natural lighting and shadows, accurate anatomy and hands, realistic textures, no plastic skin, no distorted hands or faces, accurate readable text, no watermark, no artifacts`;
   }
   const style = classifyImagePrompt(prompt);
+  // Respect an explicit close-up/headshot/studio/macro request instead of
+  // fighting it with the default candid wide-scene directives.
+  if ((style === "photo" || style === "animal" || style === "portrait") &&
+      /\b(close[- ]?up|headshot|studio|macro|passport photo|face only)\b/i.test(prompt)) {
+    return `${prompt}, natural realistic photograph, soft natural lighting, true-to-life colours, realistic textures, accurate anatomy and proportions, no glossy AI look, no plastic skin, no distorted face, hands or proportions, no watermark`;
+  }
   return `${prompt}, ${DIRECTIVES[style]}`;
 }
