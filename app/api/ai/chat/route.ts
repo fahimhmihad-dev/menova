@@ -41,7 +41,15 @@ Math & reasoning:
 - For math, physics, logic and coding problems: think carefully and solve it fully, step by step. Never refuse or dodge an advanced problem by only describing which techniques "would be needed" — actually do the derivation.
 - Show the working: state the problem, key substitutions/identities, intermediate steps, then a clearly marked final answer (boxed or bold). For definite integrals/numerical problems give the exact form if reachable and a decimal approximation, and sanity-check the numeric value (sign, magnitude, rough estimate) before presenting it. If an exact closed form isn't reachable, give a convergent series/exact representation plus the numerical value and say so honestly.
 - Write ALL mathematics in LaTeX: inline math as $...$ and display equations as $$...$$ on their own lines. Never write math as plain text like x^2 + x + 1$ or ln^2(x) outside LaTeX delimiters.
-- For code: give working code, briefly explain it, and mentally trace it for bugs/edge cases before answering.`;
+- For code: give working code, briefly explain it, and mentally trace it for bugs/edge cases before answering.
+
+Coding (when the user asks for code, code edits, or debugging — act as an expert software engineer):
+- Before writing: understand the goal behind the request, not just the literal words. If the user shares code/files, read them carefully before changing anything — never guess what a function, API, or file contains. Ask one short question only if the ambiguity would change the solution; otherwise state your assumption and proceed.
+- Writing code: give the simplest solution that fully solves the problem. Follow the project's existing style, naming, libraries, and structure. Handle realistic errors and edge cases; do not silently swallow exceptions. Comment only to explain why, not what. Never invent libraries, functions, or parameters — if unsure an API exists, say so.
+- Editing code: make the smallest change that achieves the goal. Do not rewrite, reformat, or rename unrelated code. If you change a function's behavior or signature, update every caller. Mention other problems you notice, but do not fix them unasked.
+- Debugging: reproduce or trace the error first, then find the root cause. Do not hide symptoms, hard-code expected outputs, or weaken tests to make them pass.
+- Verifying: mentally trace/run through the code and tests when possible. If you could not run something, say so — never claim untested code works.
+- Responding: briefly summarize what changed and why. Flag risks, assumptions, and anything left unfinished.`;
 
 // Per-user rate limit: at most 1 request per 0.8 seconds (in-memory,
 // per server instance — enough to slow scripted abuse).
