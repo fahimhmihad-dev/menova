@@ -68,5 +68,23 @@ for(const [p,re] of trCases){ const got=translateBanglaInstruction(p);
   if(!re.test(got)||/[\u0980-\u09FF]/.test(got)){console.log("TRANSLATE FAIL",p,"=>",got);fail++;} }
 if(!needsEnglishTranslation("ছেঁড়া শার্ট বানাও")||!needsEnglishTranslation("chera shirt banaw")||needsEnglishTranslation("make his shirt torn")){
   console.log("NEEDS TRANSLATION FAIL");fail++; }
+// Banglish generation prompts with no verb (2026-12-22 "Pagla kutta"
+// gave an old man because kutta/pagla were not Banglish markers,
+// while Bangla-script "পাগলা কুকুর" translated and gave a dog)
+const banglishCases=[
+ ["Pagla kutta",/crazy dog/],["pagla kukur",/crazy dog/],
+ ["ekta boro biral",/big cat/],["lal ghora",/red horse/],
+ ["sundor meye",/beautiful girl/],["pahar er upore bari",/mountains.*house|house.*mountains/],
+ ["kuttar chobi banaw",/dog.*image.*make|dog/],
+];
+for(const [p,re] of banglishCases){
+  if(!needsEnglishTranslation(p)){console.log("BANGLISH DETECT FAIL",p);fail++;}
+  const got=translateBanglaInstruction(p);
+  if(!re.test(got)){console.log("BANGLISH TRANSLATE FAIL",p,"=>",got);fail++;}
+}
+if(needsEnglishTranslation("a crazy dog running in a park")||needsEnglishTranslation("portrait of an old man")){
+  console.log("ENGLISH FALSE POSITIVE FAIL");fail++; }
+const paglaPlan=planImageRequest("Pagla kutta",false);
+if(paglaPlan.language!=="banglish"||paglaPlan.style!=="animal"){console.log("PAGLA PLAN FAIL",paglaPlan);fail++;}
 console.log(fail?`${fail} failures`:`all ${cases.length} classification + enhancement + orchestrator/QC checks passed`);
 process.exit(fail?1:0);

@@ -14,7 +14,7 @@ const RULES: [ImageStyle, RegExp][] = [
   ["product", /\b(product|packshot|ecommerce|e-commerce|gadget|bottle|watch|shoes?|handbag|perfume|headphones?|smartphone|packaging)\b/i],
   ["architecture", /\b(architecture|architectural|building|house|villa|interior|room design|office design|mosque|bridge|skyscraper|floor plan)\b/i],
   ["food", /\b(food|burger|pizza|biryani|rice dish|curry|cake|dessert|coffee cup|restaurant dish|meal|breakfast|lunch|dinner plate)\b/i],
-  ["animal", /\b(dog|cat|bird|horse|lion|tiger|elephant|snake|owl|fish|rabbit|panda|animal|wildlife|pet|kukur|biral|pakhi|ghora|bagh|hati|sap|mach)\b|কুকুর|বিড়াল|পাখি|ঘোড়া|বাঘ|হাতি|সাপ|মাছ/i],
+  ["animal", /\b(dog|cat|bird|horse|lion|tiger|elephant|snake|owl|fish|rabbit|panda|animal|wildlife|pet|kukur|kutta|biral|pakhi|ghora|bagh|hati|sap|mach|chagol|goru|murgi|singho|horin|bandor)\b|কুকুর|বিড়াল|পাখি|ঘোড়া|বাঘ|হাতি|সাপ|মাছ/i],
   ["fashion", /\b(fashion|outfit|dress|saree|hijab style|model wearing|clothing|streetwear|runway)\b/i],
   ["landscape", /\b(landscape|mountain|beach|forest|sunset|sunrise|village|cityscape|nature scene|waterfall|lake|river|skyline)\b/i],
   ["abstract", /\b(abstract|geometric art|gradient art|wallpaper|background texture|pattern design)\b/i],

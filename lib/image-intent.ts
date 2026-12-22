@@ -35,11 +35,26 @@ export function isAttachedImageEditRequest(text: string): boolean {
   return true;
 }
 
+/**
+ * Banglish detection must be broad: a generation prompt can be just a
+ * subject with no verb, e.g. "Pagla kutta" (crazy dog). That prompt
+ * had no marker (kukur was listed, kutta/pagla were not), so it was
+ * sent to the image model untranslated and produced an old man,
+ * while Bangla-script "পাগলা কুকুর" translated and produced a dog.
+ * A false positive only costs one model-translation call, which
+ * returns plain English unchanged, so err on the inclusive side.
+ * Optional Banglish suffixes (ta/ti/er/ke/gula/ra) are allowed so
+ * "kuttar", "kukurta", "meyera" also match.
+ */
 const BANGLISH_MARKERS =
-  /\b(banaw|banao|baniye|banaiya|kore daw|kore dao|bodle|bodlao|soraw|sorao|soriye|muche|muchhe|lagaw|lagiye|bosaw|bosiye|poraw|poriye|chera|chedra|chhire|pichone|pichoner|samne|pashe|upore|niche|rong|lal|sobuj|nil|holud|kalo|sada|golapi|beguni|chul|dari|poshak|jama|shari|saree|panjabi|tupi|choshma|gaye|gayer|or\b|tar\b|eta|etake|chobi|chhobi|manush|meye|chele|kukur|biral|gach|phul|bari|ghor|somudro|soikot|beach e|akash|brishti|rod|chaya|alo|ondhokar|hashi|kanna)\b/i;
+  /\b(banaw|banao|baniye|banaiya|kore daw|kore dao|bodle|bodlao|soraw|sorao|soriye|muche|muchhe|lagaw|lagiye|bosaw|bosiye|poraw|poriye|chera|chedra|chhire|pichone|pichoner|samne|pashe|upore|niche|rong|lal|sobuj|nil|holud|kalo|sada|golapi|beguni|chul|dari|poshak|jama|shari|saree|panjabi|tupi|choshma|gaye|gayer|eta|etake|chobi|chhobi|manush|meye|chele|kukur|kutta|biral|gach|phul|ful|bari|ghor|somudro|soikot|beach e|akash|brishti|bristi|chaya|alo|ondhokar|hashi|kanna|pagla|pagol|paglami|pakhi|ghora|bagh|hati|chagol|goru|murgi|singho|horin|bandor|sap|mach|bhat|mangsho|dudh|cha khawa|mohila|purush|baba|bhai|vai|bon|bondhu|raja|rani|baccha|bura|buri|budho|boro|choto|chhoto|sundor|sundori|kharap|valo|bhalo|notun|purono|purano|lomba|mota|chikon|gorom|thanda|pahar|nodi|megh|surjo|chand|tara|jongol|gram|shohor|rasta|bazar|bagan|gari|nouka|kapor|chokh|mukh|matha|ekta|akta|ekjon|ami|tumi|amar|tomar|kemon|ekhon|ajke|kalke|chai|lagbe|dekhao|ako|likho|golpo|kobita|gan|nach|khela|football khela|eid|puja|mela|utsob|borsha|shit|grishmo)(ta|ti|er|ke|gula|gulo|ra|der)?\b/i;
+
+export function isBanglishText(text: string): boolean {
+  return BANGLISH_MARKERS.test(text);
+}
 
 export function needsEnglishTranslation(text: string): boolean {
-  return /[\u0980-\u09FF]/.test(text) || BANGLISH_MARKERS.test(text);
+  return /[\u0980-\u09FF]/.test(text) || isBanglishText(text);
 }
 
 /**
@@ -59,6 +74,73 @@ const PHRASES: [RegExp, string][] = [
   [/\bbackground\s+(bodle|bodlao|change kore|palte)\b/gi, "change the background to"],
   [/পেছনে/g, "in the background"],
   [/\bpichone\b/gi, "in the background"],
+  // Banglish subjects (generation prompts often have no verb at all,
+  // e.g. "Pagla kutta" = crazy dog; keep phrases before single words)
+  [/\b(pagla|pagol)\s+(kutta|kukur)(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "a crazy dog"],
+  [/পাগলা\s*কুকুর/g, "a crazy dog"],
+  [/\b(kutta|kukur)(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "dog"],
+  [/\bbiral(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "cat"],
+  [/\bpakhi(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "bird"],
+  [/\bghora(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "horse"],
+  [/\bbagh(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "tiger"],
+  [/\bsingho(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "lion"],
+  [/\bhati(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "elephant"],
+  [/\bchagol(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "goat"],
+  [/\bgoru(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "cow"],
+  [/\bmurgi(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "chicken"],
+  [/\bhorin(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "deer"],
+  [/\bbandor(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "monkey"],
+  [/\bsap(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "snake"],
+  [/\bmach(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "fish"],
+  [/\b(pagla|pagol|paglami)\b/gi, "crazy"],
+  [/পাগলা|পাগল/g, "crazy"],
+  [/\b(meye|meyeta|meyera)\b/gi, "girl"],
+  [/\b(chele|cheleta|chelera)\b/gi, "boy"],
+  [/\bmanush(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "person"],
+  [/\bmohila(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "woman"],
+  [/\bpurush(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "man"],
+  [/\braja(ta|ti|er|ke|ra)?\b/gi, "king"],
+  [/\brani(ta|ti|er|ke|ra)?\b/gi, "queen"],
+  [/\bbondhu(ta|ti|er|ke|ra|der)?\b/gi, "friend"],
+  [/\bbaccha(ta|ti|er|ke|gula|gulo|ra|r)?\b/gi, "baby child"],
+  [/\b(bura|budho)\b/gi, "old man"],
+  [/\bburi\b/gi, "old woman"],
+  [/\bpahar(ta|ti|er|ke|gula|gulo)?\b/gi, "mountains"],
+  [/\bnodi(ta|ti|er|ke|gula|gulo)?\b/gi, "river"],
+  [/\bsomudro(ta|ti|er|ke)?\b/gi, "the sea"],
+  [/\bakash(ta|ti|er|ke)?\b/gi, "the sky"],
+  [/\bmegh(ta|ti|er|ke|gula|gulo)?\b/gi, "clouds"],
+  [/\bsurjo(ta|ti|er|ke)?\b/gi, "the sun"],
+  [/\bchand(ta|ti|er|ke)?\b/gi, "the moon"],
+  [/\bjongol(ta|ti|er|ke)?\b/gi, "jungle forest"],
+  [/\bgram(ta|ti|er|ke|gula|gulo)?\b/gi, "village"],
+  [/\bshohor(ta|ti|er|ke|gula|gulo)?\b/gi, "city"],
+  [/\brasta(ta|ti|er|ke|gula|gulo)?\b/gi, "road street"],
+  [/\bbazar(ta|ti|er|ke|gula|gulo)?\b/gi, "market bazaar"],
+  [/\bbagan(ta|ti|er|ke|gula|gulo)?\b/gi, "garden"],
+  [/\bgari(ta|ti|er|ke|gula|gulo)?\b/gi, "car"],
+  [/\bnouka(ta|ti|er|ke|gula|gulo)?\b/gi, "boat"],
+  [/\bgach(ta|ti|er|ke|gula|gulo)?\b/gi, "tree"],
+  [/\b(phul|ful)(ta|ti|er|ke|gula|gulo)?\b/gi, "flowers"],
+  [/\bbari(ta|ti|er|ke|gula|gulo)?\b/gi, "house home"],
+  [/\bghor(ta|ti|er|ke|gula|gulo)?\b/gi, "room house"],
+  [/\b(brishti|bristi)(ta|ti|er|ke)?\b/gi, "rain"],
+  [/\bbhat(ta|ti|er|ke)?\b/gi, "rice"],
+  [/\bmangsho(ta|ti|er|ke)?\b/gi, "meat"],
+  [/\bchobi(ta|ti|er|ke|gula|gulo|te)?\b/gi, "image"],
+  [/\bchhobi(ta|ti|er|ke|gula|gulo|te)?\b/gi, "image"],
+  [/\bboro\b/gi, "big"],
+  [/\b(choto|chhoto)\b/gi, "small"],
+  [/\b(sundor|sundori)\b/gi, "beautiful"],
+  [/\blomba\b/gi, "tall long"],
+  [/\bmota\b/gi, "fat"],
+  [/\bchikon\b/gi, "thin"],
+  [/\bnotun\b/gi, "new"],
+  [/\b(purono|purano)\b/gi, "old"],
+  [/\b(valo|bhalo)\b/gi, "good"],
+  [/\bkharap\b/gi, "bad"],
+  [/\bgorom\b/gi, "hot"],
+  [/\bthanda\b/gi, "cold"],
   // Torn / clothing
   [/ছেঁড়া\s*শার্ট/g, "torn ripped shirt"],
   [/ছেড়া\s*শার্ট/g, "torn ripped shirt"],
@@ -133,8 +215,10 @@ const PHRASES: [RegExp, string][] = [
   // Fillers
   [/এই\s*ছবিটা|এই\s*ছবিতে|ছবিটা|ছবিতে/g, "in this image"],
   [/\b(ei chobi(ta|te)?|chobi(ta|te))\b/gi, "in this image"],
-  [/একটা|একটি/g, "a"],
-  [/\bekta\b/gi, "a"],
+  [/একটা|একটি|একজন/g, "a"],
+  [/\b(ekta|akta|ekjon)\b/gi, "a"],
+  // Leftover Banglish grammar words carry no visual meaning.
+  [/\b(er|ei|eta|etake|ake|te|ke|gula|gulo)\b/gi, ""],
 ];
 
 export function translateBanglaInstruction(text: string): string {

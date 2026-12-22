@@ -38,7 +38,7 @@ async function translateInstruction(prompt: string): Promise<string> {
           temperature: 0,
           max_tokens: 200,
           messages: [
-            { role: "system", content: "Translate the user's Bengali or Banglish image generation/editing instruction into one clear English imperative sentence for an image model. Preserve names, colours, objects and any quoted text exactly as written. Output only the English instruction, nothing else." },
+            { role: "system", content: "Translate the user's Bengali or Banglish image generation/editing instruction into one clear English imperative sentence for an image model. Banglish is Bengali written in Latin letters (e.g. pagla = crazy, kutta/kukur = dog, biral = cat, meye = girl, chele = boy, chobi = image, banaw = make). Preserve names, colours, objects and any quoted text exactly as written. Output only the English instruction, nothing else." },
             { role: "user", content: prompt },
           ],
         }),

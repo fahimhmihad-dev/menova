@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { classifyImagePrompt, type ImageStyle } from "./image-prompt";
+import { isBanglishText } from "./image-intent";
 
 /**
  * Menova AI image architecture
@@ -29,11 +30,9 @@ export interface ImagePlan {
   steps: string[];
 }
 
-const BANGLISH = /\b(ekta|akta|chobi|chhobi|banaw|banao|kore|daw|dao|er|moto|motoh|chai|lagbe|rong|lal|sobuj|nil|holud|kalo|sada|manush|meye|chele|kukur|biral|gach|phul|bari|ghor|pichone|samne|pashe|upore|niche|soriye|bodle|change kore)\b/i;
-
 export function detectImageLanguage(prompt: string): ImageLanguage {
   if (/[\u0980-\u09FF]/.test(prompt)) return "bangla";
-  if (BANGLISH.test(prompt)) return "banglish";
+  if (isBanglishText(prompt)) return "banglish";
   return "english";
 }
 
