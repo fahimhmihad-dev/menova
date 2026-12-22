@@ -16,7 +16,7 @@ async function cropWatermark(buf: Buffer): Promise<Buffer> {
   const croppedHeight = Math.max(1, Math.floor(height * 0.925));
   return sharp(buf)
     .extract({ left: 0, top: 0, width, height: croppedHeight })
-    .jpeg({ quality: 90 })
+    .jpeg({ quality: 94 })
     .toBuffer();
 }
 
@@ -106,8 +106,14 @@ export async function POST(req: Request) {
 
 
   const seed = () => Math.floor(Math.random() * 2_147_483_647);
+  // Quality prompt enhancement: keep user's subject/style, add detail cues.
+  // Don't force photorealism when they asked for illustration/cartoon/logo etc.
+  const stylized = /cartoon|anime|illustrat|logo|icon|pixel|watercolou?r|sketch|drawing|painting|3d render|vector|emoji|sticker/i.test(prompt);
+  const enhanced = stylized
+    ? `${prompt}, highly detailed, clean composition, sharp focus, rich colours, professional quality, no watermark, no blurry areas, no distorted shapes`
+    : `${prompt}, photorealistic, ultra detailed, sharp focus, natural lighting, realistic skin and textures, high dynamic range, professional photography, 8k quality, no watermark, no blur, no distorted anatomy, no extra fingers`;
   const pollUrl = (model: string) =>
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const logFail = (provider: string, status: unknown, detail = "") =>
     console.error(`[menova-ai-image] ${provider} failed status=${status} ${detail}`.slice(0, 400));
 
@@ -123,8 +129,38 @@ export async function POST(req: Request) {
   }
 
   try {
-    // 0) Cloudflare Workers AI (flux-1-schnell) when configured — reliable
-    //    free allowance, no watermark. Graceful skip if env missing.
+    // 0) NVIDIA NIM FLUX.1-dev first (highest quality), then schnell.
+    //    Server-side only; provider name never reaches UI.
+    if (process.env.NVIDIA_API_KEY) {
+      for (const cfg of [
+        { model: "flux.1-dev", steps: 35, cfg_scale: 3.5, timeout: 50000 },
+        { model: "flux.1-schnell", steps: 4, cfg_scale: 0, timeout: 45000 },
+      ]) {
+        try {
+          const res = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${cfg.model}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
+            body: JSON.stringify({ prompt: enhanced, width: 1024, height: 1024, steps: cfg.steps, cfg_scale: cfg.cfg_scale, seed: seed(), samples: 1 }),
+            signal: AbortSignal.timeout(cfg.timeout),
+          });
+          if (res.ok) {
+            const data = (await res.json().catch(() => null)) as any;
+            const art = data?.artifacts?.[0];
+            const b64 = art?.base64;
+            if (b64 && (!art.finishReason || art.finishReason === "SUCCESS")) {
+              const raw = Buffer.from(b64, "base64");
+              if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
+                const jpeg = await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw);
+                return success(jpeg, false);
+              }
+              logFail(`nim-${cfg.model}`, "bad-image", `${raw.length}`);
+            } else logFail(`nim-${cfg.model}`, "no-image", JSON.stringify(data).slice(0, 200));
+          } else logFail(`nim-${cfg.model}`, res.status, (await res.text().catch(() => "")).slice(0, 250));
+        } catch (e) { logFail(`nim-${cfg.model}`, "exception", e instanceof Error ? e.message : String(e)); }
+      }
+    }
+
+    // 0b) Cloudflare Workers AI (flux-1-schnell, max steps) when configured.
     const cfAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
     const cfToken = process.env.CLOUDFLARE_API_TOKEN;
     if (cfAccount && cfToken) {
@@ -134,7 +170,7 @@ export async function POST(req: Request) {
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfToken}` },
-            body: JSON.stringify({ prompt, steps: 4 }),
+            body: JSON.stringify({ prompt: enhanced, steps: 8 }),
             signal: AbortSignal.timeout(45000),
           },
         );
@@ -144,39 +180,13 @@ export async function POST(req: Request) {
           if (b64) {
             const raw = Buffer.from(b64, "base64");
             if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
-              const jpeg = await sharp(raw).jpeg({ quality: 90 }).toBuffer().catch(() => raw);
+              const jpeg = await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw);
               return success(jpeg, false);
             }
             logFail("cloudflare-image", "bad-image", `${raw.length}`);
           } else logFail("cloudflare-image", "no-image", JSON.stringify(data).slice(0, 200));
         } else logFail("cloudflare-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
       } catch (e) { logFail("cloudflare-image", "exception", e instanceof Error ? e.message : String(e)); }
-    }
-
-    // 0b) NVIDIA NIM FLUX.1-schnell when NVIDIA_API_KEY configured.
-    //     Server-side only; provider name never reaches UI.
-    if (process.env.NVIDIA_API_KEY) {
-      try {
-        const res = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
-          body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 4, cfg_scale: 0, seed: seed(), samples: 1 }),
-          signal: AbortSignal.timeout(45000),
-        });
-        if (res.ok) {
-          const data = (await res.json().catch(() => null)) as any;
-          const art = data?.artifacts?.[0];
-          const b64 = art?.base64;
-          if (b64 && (!art.finishReason || art.finishReason === "SUCCESS")) {
-            const raw = Buffer.from(b64, "base64");
-            if (raw.length > 0 && raw.length <= 8 * 1024 * 1024 && !(await isBusyPlaceholder(raw))) {
-              const jpeg = await sharp(raw).jpeg({ quality: 90 }).toBuffer().catch(() => raw);
-              return success(jpeg, false);
-            }
-            logFail("nim-image", "bad-image", `${raw.length}`);
-          } else logFail("nim-image", "no-image", JSON.stringify(data).slice(0, 200));
-        } else logFail("nim-image", res.status, (await res.text().catch(() => "")).slice(0, 250));
-      } catch (e) { logFail("nim-image", "exception", e instanceof Error ? e.message : String(e)); }
     }
 
     // 1) Primary: image model on the same server-side AI key (no watermark,
@@ -191,7 +201,7 @@ export async function POST(req: Request) {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": aiKey },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: `Create an image: ${prompt}` }] }],
+              contents: [{ parts: [{ text: `Create an image: ${enhanced}` }] }],
               generationConfig: { responseModalities: ["IMAGE"] },
             }),
             signal: AbortSignal.timeout(35000),
@@ -205,7 +215,7 @@ export async function POST(req: Request) {
           if (b64) {
             const raw = Buffer.from(b64, "base64");
             // Normalize to JPEG (no watermark crop needed for this provider).
-            const jpeg = await sharp(raw).jpeg({ quality: 90 }).toBuffer().catch(() => raw);
+            const jpeg = await sharp(raw).jpeg({ quality: 94 }).toBuffer().catch(() => raw);
             if (jpeg.length > 0 && jpeg.length <= 8 * 1024 * 1024) return success(jpeg, false);
             logFail("primary-image", "oversize", `${jpeg.length}`);
           } else logFail("primary-image", "no-image-part", JSON.stringify(data).slice(0, 200));
@@ -220,7 +230,7 @@ export async function POST(req: Request) {
     // 2) + 3) Free image service, flux then turbo. Its free tier allows
     //    ~1 image/45s per network and server egress IPs are shared, so a
     //    402 here is common — fall through fast instead of long retries.
-    for (const model of ["", "flux", "turbo"]) {
+    for (const model of ["flux", "", "turbo"]) {
       try {
         const res = await fetch(pollUrl(model), { signal: AbortSignal.timeout(20000) });
         if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
@@ -242,16 +252,16 @@ export async function POST(req: Request) {
     //     anonymous access returns 401, verified). No watermark.
     if (process.env.HF_API_KEY) {
       try {
-        const res = await fetch("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell", {
+        const res = await fetch("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.HF_API_KEY}` },
-          body: JSON.stringify({ inputs: prompt }),
+          body: JSON.stringify({ inputs: enhanced, parameters: { num_inference_steps: 28, guidance_scale: 3.5, width: 1024, height: 1024 } }),
           signal: AbortSignal.timeout(45000),
         });
         if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
           const buf = Buffer.from(await res.arrayBuffer());
           if (buf.length > 0 && !(await isBusyPlaceholder(buf))) {
-            const jpeg = await sharp(buf).jpeg({ quality: 90 }).toBuffer().catch(() => buf);
+            const jpeg = await sharp(buf).jpeg({ quality: 94 }).toBuffer().catch(() => buf);
             return success(jpeg, false);
           }
           logFail("hf-router", "bad-image", `${buf.length}`);
@@ -267,8 +277,8 @@ export async function POST(req: Request) {
     const quota = await incrementAiUsage();
     await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "fallback", success: true, error: "server providers busy; browser fallback used", latencyMs: Date.now() - startedAt });
     return NextResponse.json({
-      image: pollUrl(""),
-      fallbackUrls: [pollUrl("flux"), pollUrl("turbo"), pollUrl("")],
+      image: pollUrl("flux"),
+      fallbackUrls: [pollUrl("flux"), pollUrl(""), pollUrl("turbo")],
       cropped: false,
       quota,
     });
