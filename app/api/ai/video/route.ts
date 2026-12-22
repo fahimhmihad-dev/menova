@@ -26,11 +26,28 @@ async function authUser(req: Request) {
   return null;
 }
 
-const COSMOS_ROUTES = [
-  "nvidia/cosmos-predict1-7b",
-  "nvidia/cosmos-1.0-diffusion-7b",
-  "nvidia/cosmos-predict2-14b-text2world",
-  "nvidia/cosmos-predict2-2b-text2world",
+// Correct hosted prefix is /v1/cosmos/nvidia/<model> (not /v1/genai/).
+// cosmos3-nano is the current free hosted endpoint advertised on
+// build.nvidia.com; older diffusion text2world routes kept as fallbacks.
+// All may still 404 if the account is not provisioned for the function —
+// failures are logged honestly in Admin events.
+const COSMOS_ROUTES: { url: string; body: (prompt: string) => object }[] = [
+  {
+    url: "https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano",
+    body: (prompt) => ({ model_mode: "text2video", prompt, resolution: "480_16_9", num_frames: 49, num_inference_steps: 35, fps: 24, seed: Math.floor(Math.random() * 1e9) }),
+  },
+  {
+    url: "https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos-1.0-7b-diffusion-text2world",
+    body: (prompt) => ({ prompt, seed: Math.floor(Math.random() * 1e9) }),
+  },
+  {
+    url: "https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos-predict1-7b",
+    body: (prompt) => ({ prompt, seed: Math.floor(Math.random() * 1e9) }),
+  },
+  {
+    url: "https://ai.api.nvidia.com/v1/genai/nvidia/cosmos3-nano",
+    body: (prompt) => ({ prompt, seed: Math.floor(Math.random() * 1e9) }),
+  },
 ];
 
 function encodeJob(provider: string, id: string) {
@@ -56,7 +73,7 @@ export async function POST(req: Request) {
   if (key) {
     for (const route of COSMOS_ROUTES) {
       try {
-        const res = await fetch(`https://ai.api.nvidia.com/v1/genai/${route}`, {
+        const res = await fetch(route.url, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -64,20 +81,20 @@ export async function POST(req: Request) {
             Accept: "application/json",
             "NVCF-POLL-SECONDS": "0",
           },
-          body: JSON.stringify({ prompt, seed: Math.floor(Math.random() * 1e9) }),
+          body: JSON.stringify(route.body(prompt)),
           signal: AbortSignal.timeout(30000),
         });
         const reqId = res.headers.get("nvcf-reqid") || res.headers.get("NVCF-REQID");
         if ((res.status === 202 || res.ok) && reqId) {
-          await logAiEvent({ userId: user.id, userEmail: user.email, kind: "image", prompt: `video: ${prompt}`, provider: "primary", success: true, error: `video job submitted ${route}`, latencyMs: Date.now() - started });
+          await logAiEvent({ userId: user.id, userEmail: user.email, kind: "image", prompt: `video: ${prompt}`, provider: "primary", success: true, error: `video job submitted ${route.url}`, latencyMs: Date.now() - started });
           return NextResponse.json({ job: encodeJob("nvcf", reqId), status: "pending" });
         }
         const txt = (await res.text().catch(() => "")).slice(0, 160);
-        attempts.push(`${route}:${res.status} ${txt}`);
+        attempts.push(`${route.url}:${res.status} ${txt}`);
         // Auth/gating applies to every route; stop burning attempts.
         if (res.status === 401 || res.status === 403) break;
       } catch (e) {
-        attempts.push(`${route}:exception ${e instanceof Error ? e.message : String(e)}`);
+        attempts.push(`${route.url}:exception ${e instanceof Error ? e.message : String(e)}`);
       }
     }
   } else attempts.push("nvidia:no-key");
