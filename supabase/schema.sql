@@ -266,3 +266,26 @@ $$;
 revoke execute on function public.increment_ai_usage(date) from public, anon, authenticated;
 grant execute on function public.increment_ai_usage(date) to service_role;
 
+
+-- Menova AI global self-learning knowledge (service-role only; RLS
+-- locked, no policies). Verified public facts learned from web
+-- grounding, with source + learned/expiry dates; refreshed when
+-- stale. Never contains private user data (that lives per-account
+-- in ai_memories).
+create table if not exists public.ai_knowledge (
+  id uuid primary key default gen_random_uuid(),
+  topic_key text not null,
+  topic text not null,
+  fact text not null,
+  source text not null,
+  source_url text,
+  learned_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  hit_count integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(topic_key, source)
+);
+alter table public.ai_knowledge enable row level security;
+create index if not exists ai_knowledge_topic_key_idx on public.ai_knowledge(topic_key);
+create index if not exists ai_knowledge_expires_idx on public.ai_knowledge(expires_at);

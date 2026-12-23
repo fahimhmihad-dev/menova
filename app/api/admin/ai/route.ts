@@ -87,7 +87,25 @@ export async function GET(req: Request) {
     .filter((r) => !ql || (r.prompt || "").toLowerCase().includes(ql) || (r.user_email || "").toLowerCase().includes(ql) || (r.error || "").toLowerCase().includes(ql))
     .slice(0, 100);
 
+  // Global self-learning knowledge (internet facts learned from web
+  // grounding). Best-effort: table may not exist on old databases.
+  let knowledge: { count: number; fresh: number; recent: unknown[] } = { count: 0, fresh: 0, recent: [] };
+  try {
+    const { data: kRows, count: kCount } = await sb
+      .from("ai_knowledge")
+      .select("id,topic,fact,source,source_url,learned_at,expires_at,hit_count", { count: "exact" })
+      .order("learned_at", { ascending: false })
+      .limit(20);
+    const now = Date.now();
+    knowledge = {
+      count: kCount ?? (kRows?.length ?? 0),
+      fresh: (kRows ?? []).filter((r) => new Date(r.expires_at).getTime() > now).length,
+      recent: kRows ?? [],
+    };
+  } catch { /* keep zeros */ }
+
   return NextResponse.json({
+    knowledge,
     stats: {
       todayMessages: count(todayRows, "chat"),
       todayImages: count(todayRows, "image"),

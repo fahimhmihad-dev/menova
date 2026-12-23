@@ -5,6 +5,7 @@ import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGrounde
 import { logAiEvent } from "@/lib/ai-events";
 import { isWeatherQuestion, weatherReply } from "@/lib/weather";
 import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContainMemory, memoryCommand, extractDeterministicMemories, isBanglaText, isBanglishText } from "@/lib/ai-memory";
+import { lookupKnowledge, saveKnowledge, knowledgePromptBlock } from "@/lib/ai-knowledge";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -258,13 +259,15 @@ export async function POST(req: Request) {
   // Bounded fallback chain: a slow/hung model must never stack
   // retries past the browser/function limit (~60s). Gemini primary
   // (best Bangla), then NVIDIA models. Worst case
-  // 20s + 15s + 10s + 10s = 55s, then a clean error to the client.
+  // 20s + 15s + 10s + 12s primary retry = 57s, then a clean error.
+  // The old fallback-3 (llama-3.3-70b) returned 410 EOL in
+  // ai_events on 2026-12-22/23, so it was removed and its time
+  // budget given to a transient-failure retry of the primary.
   const textProviders: ChatProvider[] = ([
     ...(geminiKey ? [{ id: "primary", label: "primary", base: geminiBase, key: geminiKey, model: geminiModel, timeoutMs: 20000 }] : []),
     ...(nvidiaKey ? [
       { id: geminiKey ? "fallback" : "primary", label: "fallback-1", base: nvidiaBase, key: nvidiaKey, model: process.env.NVIDIA_MODEL || "z-ai/glm-5.3-flash", timeoutMs: 15000 },
       { id: "fallback", label: "fallback-2", base: nvidiaBase, key: nvidiaKey, model: "nvidia/nemotron-3.5-lightning-30b-a3b", timeoutMs: 10000 },
-      { id: "fallback", label: "fallback-3", base: nvidiaBase, key: nvidiaKey, model: "meta/llama-3.3-70b-instruct", timeoutMs: 10000 },
     ] : []),
   ] as ChatProvider[]).filter((p, i, arr) => arr.findIndex((q) => q.base === p.base && q.model === p.model) === i);
   const visionProviders: ChatProvider[] = ([
@@ -272,15 +275,43 @@ export async function POST(req: Request) {
     ...(nvidiaKey ? [{ id: geminiKey ? "fallback" : "primary", label: "vision-fallback", base: nvidiaBase, key: nvidiaKey, model: process.env.NVIDIA_VISION_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b", timeoutMs: 15000 }] : []),
   ] as ChatProvider[]);
 
-  // Live web grounding for date-sensitive questions (current PM,
-  // news, prices, weather...) so answers don't go stale.
+  // Self-learning: reuse verified facts learned from earlier web
+  // grounding; only search again when knowledge is missing/stale,
+  // then save the fresh verified facts for future answers. Global
+  // knowledge never holds private user data (per-user facts stay in
+  // ai_memories above).
   let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.${memoryPromptBlock(memories)}`;
-  if (!image && needsWebGrounding(message)) {
-    try {
-      const [results, facts] = await Promise.all([searchWeb(message), liveFacts(message)]);
-      systemPrompt += groundingContext(results, facts);
-    } catch {
-      systemPrompt += groundingContext([]);
+  if (!image) {
+    const learned = await lookupKnowledge(message).catch(() => ({ fresh: [], stale: [] }));
+    if (needsWebGrounding(message)) {
+      if (learned.fresh.length) {
+        // Fresh learned knowledge: answer from it, no new search.
+        systemPrompt += knowledgePromptBlock(learned.fresh);
+        systemPrompt += groundingContext([], []);
+        // groundingContext([]) says lookup returned nothing; replace
+        // that misleading line since learned facts above are current.
+        systemPrompt = systemPrompt.replace(
+          "The user's question is date-sensitive but live lookup returned nothing.",
+          "The learned facts above are verified and still fresh — answer from them confidently.",
+        ).replace("- Clearly note the information may be outdated; do not present old facts as current.", "- Answer from the fresh learned facts above.");
+      } else {
+        try {
+          const [results, facts] = await Promise.all([searchWeb(message), liveFacts(message)]);
+          systemPrompt += groundingContext(results, facts);
+          if (results.length || facts.length) {
+            // Learn for next time (verified facts only, with source/date).
+            await saveKnowledge(message, results, facts);
+          } else if (learned.stale.length) {
+            systemPrompt += knowledgePromptBlock(learned.stale, true);
+          }
+        } catch {
+          systemPrompt += groundingContext([]);
+          if (learned.stale.length) systemPrompt += knowledgePromptBlock(learned.stale, true);
+        }
+      }
+    } else if (learned.fresh.length) {
+      // Non-date-sensitive question that matches learned knowledge.
+      systemPrompt += knowledgePromptBlock(learned.fresh);
     }
   }
 
@@ -353,9 +384,11 @@ export async function POST(req: Request) {
     }
   }
   async function callTextChain(): Promise<string | null> {
+    let primaryStatus: number | null = null;
     for (let i = 0; i < textProviders.length; i++) {
       const provider = textProviders[i];
       const result = await callModelOnce(provider, false);
+      if (i === 0) primaryStatus = result.status;
       if (result.text) return result.text;
       console.error("[menova-ai] model failed, trying next", { label: provider.label, model: provider.model, status: result.status });
       // Auth/config errors (401/403) will fail on every model with
@@ -363,6 +396,15 @@ export async function POST(req: Request) {
       if (result.status === 401 || result.status === 403) {
         while (i + 1 < textProviders.length && textProviders[i + 1].key === provider.key) i++;
       }
+    }
+    // Transient primary failure (503 overloaded / 429 / network,
+    // seen in ai_events 2026-12-23) often clears within seconds:
+    // one bounded retry after the fallbacks, inside the time budget
+    // freed by removing the EOL fallback-3.
+    const primary = textProviders[0];
+    if (primary && primary.label === "primary" && primaryStatus !== null && [0, 429, 502, 503].includes(primaryStatus)) {
+      const retry = await callModelOnce({ ...primary, label: "primary-retry", timeoutMs: 12000 }, false);
+      if (retry.text) return retry.text;
     }
     return null;
   }
@@ -402,7 +444,7 @@ export async function POST(req: Request) {
   // Learn more from this message via model extraction (richer facts
   // deterministic patterns miss). Best-effort, bounded, tries the
   // next provider if the first fails; saved count feeds the badge.
-  if (!image && mayContainMemory(message) && textProviders.length) {
+  if (!image && mayContainMemory(message) && textProviders.length && Date.now() - startedAt < 35000) {
     for (const p of textProviders.slice(0, 2)) {
       try {
         const res = await fetch(`${p.base}/chat/completions`, {

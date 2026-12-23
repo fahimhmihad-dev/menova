@@ -161,8 +161,13 @@ export async function POST(req: Request) {
     `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=${genW}&height=${genH}&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];
   const logFail = (provider: string, status: unknown, detail = "") => {
-    attempts.push(`${provider}:${status}${detail ? " " + detail.slice(0, 120) : ""}`);
-    console.error(`[menova-ai-image] ${provider} failed status=${status} ${detail}`.slice(0, 400));
+    // Strip base64 blobs (provider artifacts) from attempt logs:
+    // they polluted ai_events/admin tracking and hid the real
+    // finishReason (seen 2026-12-22/23). Short words like
+    // "flagged" survive, so safety detection below still works.
+    const clean = detail.replace(/[A-Za-z0-9+/=_-]{40,}/g, "<b64>");
+    attempts.push(`${provider}:${status}${clean ? " " + clean.slice(0, 120) : ""}`);
+    console.error(`[menova-ai-image] ${provider} failed status=${status} ${clean}`.slice(0, 400));
   };
 
   async function success(buf: Buffer, crop: boolean): Promise<NextResponse | null> {
@@ -358,7 +363,7 @@ export async function POST(req: Request) {
                 { const r = await success(jpeg, false); if (r) return r; }
               }
               logFail(`nim-${cfg.model}`, "bad-image", `${raw.length}`);
-            } else logFail(`nim-${cfg.model}`, "no-image", JSON.stringify(data).slice(0, 200));
+            } else logFail(`nim-${cfg.model}`, "no-image", `finishReason=${art?.finishReason || "none"} b64len=${b64 ? b64.length : 0}`);
           } else logFail(`nim-${cfg.model}`, res.status, (await res.text().catch(() => "")).slice(0, 250));
         } catch (e) { logFail(`nim-${cfg.model}`, "exception", e instanceof Error ? e.message : String(e)); }
       }

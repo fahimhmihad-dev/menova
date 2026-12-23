@@ -26,6 +26,10 @@ interface AiData {
   topUsers: { email: string; total: number; messages: number; images: number; errors: number; lastAt: string }[];
   recentErrors: AiEventRow[];
   events: AiEventRow[];
+  knowledge?: {
+    count: number; fresh: number;
+    recent: { id: string; topic: string; fact: string; source: string; learned_at: string; expires_at: string; hit_count: number }[];
+  };
 }
 
 const kindLabel = (k: string) => (k === "chat" ? "💬 Chat" : k === "image" ? "🎨 Image" : "⚠️ Error");
@@ -75,7 +79,27 @@ export default function AdminAi() {
             <div><small>Total images</small><strong>{s.totalImages}</strong></div>
             <div><small>Total errors</small><strong>{s.totalErrors}</strong></div>
             <div><small>Unique users</small><strong>{s.totalUsers}</strong></div>
+            <div><small>🧠 Learned facts</small><strong>{data.knowledge?.count ?? 0}</strong></div>
           </div>
+          {data.knowledge && data.knowledge.recent.length > 0 && (
+            <>
+              <h2>🧠 Self-learning knowledge</h2>
+              <p style={{ color: "var(--gray)" }}>
+                Verified public facts Menova AI learned from the internet ({data.knowledge.count} total, {data.knowledge.fresh} fresh in latest list).
+                Reused in future answers and refreshed when stale. No private user data is stored here.
+              </p>
+              {data.knowledge.recent.map((k) => (
+                <div className="leadRow" key={k.id}>
+                  <div>
+                    <b>{k.topic}</b> · {k.source} · learned {fmtTime(k.learned_at)}
+                    {new Date(k.expires_at).getTime() <= Date.now() ? " · stale (will refresh)" : ""}
+                    <p>{k.fact}</p>
+                    <small>Reused {k.hit_count} time{k.hit_count === 1 ? "" : "s"}</small>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
           {s.avgLatencyMs !== null && (
             <p style={{ color: "var(--gray)" }}>Average reply time: <b>{(s.avgLatencyMs / 1000).toFixed(1)}s</b></p>
           )}
