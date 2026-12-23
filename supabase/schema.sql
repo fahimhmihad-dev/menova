@@ -352,3 +352,31 @@ update public.ai_knowledge set status = 'quarantined', updated_at = now()
   where status = 'unverified' and confidence >= 65 and confidence < 90;
 update public.ai_knowledge set status = 'verified', updated_at = now()
   where status in ('quarantined','unverified') and confidence >= 90;
+
+-- Menova AI deletion workflow (2026-12-23): user-requested data
+-- deletion with auth verification, memory/feedback/event deletion,
+-- client cache clear, training-dataset exclusion, audit log, and
+-- success only after counts verify zero (lib/ai-deletion.ts).
+create table if not exists public.deletion_audit_log (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid,
+  user_email text,
+  scope text not null,
+  requested_via text not null default 'chat',
+  status text not null,
+  verified boolean not null default false,
+  counts_before jsonb,
+  counts_after jsonb,
+  steps jsonb,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+alter table public.deletion_audit_log enable row level security;
+create index if not exists deletion_audit_user_idx on public.deletion_audit_log(user_id);
+create index if not exists deletion_audit_created_idx on public.deletion_audit_log(created_at desc);
+create table if not exists public.ai_training_exclusions (
+  user_id uuid primary key,
+  reason text,
+  excluded_at timestamptz not null default now()
+);
+alter table public.ai_training_exclusions enable row level security;

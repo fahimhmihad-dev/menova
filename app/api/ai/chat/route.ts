@@ -6,6 +6,7 @@ import { logAiEvent } from "@/lib/ai-events";
 import { isWeatherQuestion, weatherReply } from "@/lib/weather";
 import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContainMemory, memoryCommand, extractDeterministicMemories, isBanglaText, isBanglishText } from "@/lib/ai-memory";
 import { lookupKnowledge, saveKnowledge, knowledgePromptBlock, extractCorrection, recordFeedback } from "@/lib/ai-knowledge";
+import { detectDeleteRequest, runDeletion, deletionReply } from "@/lib/ai-deletion";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -173,6 +174,32 @@ export async function POST(req: Request) {
         reply: "Please wait a few seconds, then send your message again.",
       },
       { status: 429 },
+    );
+  }
+
+  // Deletion workflow FIRST (before any learning from this message):
+  // request accepted -> auth already verified above (401 otherwise)
+  // -> memory/feedback/events deleted -> client cache clear signal
+  // -> training exclusion -> audit log -> success only after the
+  // counts verify zero. "Forget everything" runs the memory scope.
+  const deleteReq = !image ? detectDeleteRequest(message) : null;
+  const forgetAll = !image && !deleteReq && memoryCommand(message)?.type === "forget-all";
+  if (deleteReq || forgetAll) {
+    const bn = isBanglaText(message), banglish = !bn && isBanglishText(message);
+    const r = await runDeletion({
+      userId, userEmail,
+      scope: deleteReq ? deleteReq.scope : "memory",
+      authVerified: authed,
+      requestedVia: "chat",
+    });
+    return NextResponse.json(
+      {
+        reply: deletionReply(r, bn ? "bn" : banglish ? "banglish" : "en"),
+        quota: await getAiQuota(),
+        memoryUpdated: 0,
+        deletion: { ok: r.ok, verified: r.verified, scope: r.scope, clientClear: r.clientClear, auditId: r.auditId },
+      },
+      { headers: { "x-menova-provider": "primary" } },
     );
   }
 

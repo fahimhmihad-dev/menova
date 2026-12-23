@@ -7,6 +7,7 @@ import {
   sourceRegistryEntry, statusForConfidence,
   type LearningDecision, type LearningEventInput,
 } from "@/lib/learning-policy";
+import { isTrainingExcluded } from "@/lib/ai-deletion";
 
 export {
   AUTO_APPROVE_CONFIDENCE, QUARANTINE_CONFIDENCE, SOURCE_CONFIDENCE,
@@ -407,6 +408,9 @@ export async function recordFeedback(opts: {
 }): Promise<boolean> {
   try {
     const sb = admin(); if (!sb || !opts.userId) return false;
+    // Training-dataset exclusion (deletion workflow): this account's
+    // feedback/corrections are never stored or used for learning.
+    if (await isTrainingExcluded(opts.userId)) return false;
     const prompt = sanitizeFact(opts.prompt || "").slice(0, 500);
     const correction = opts.correction ? sanitizeFact(opts.correction).slice(0, 500) : "";
     if ((prompt && isPoisonedText(prompt)) || (correction && (isPoisonedText(correction) || isPrivateText(correction)))) return false;

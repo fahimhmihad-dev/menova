@@ -99,7 +99,7 @@ export const TRUSTED_SOURCES = new Set(
  *  pass a hash + reason for rejected input instead of the text. --- */
 export interface LearningEventInput {
   eventType: string;            // e.g. knowledge_candidate, corroboration, conflict, feedback, private_memory
-  decision: LearningDecision | "recorded" | "conflicted" | "promoted" | "demoted";
+  decision: LearningDecision | "recorded" | "conflicted" | "promoted" | "demoted" | "completed" | "failed";
   topicKey?: string | null;
   topic?: string | null;
   source?: string | null;

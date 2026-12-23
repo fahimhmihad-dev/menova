@@ -10,7 +10,7 @@ import { useBotCheck } from "@/components/BotCheck";
 import { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } from "@/lib/bot-guard";
 import { isAttachedImageEditRequest } from "@/lib/image-intent";
 import { fitImageAspectClient, outpaintInstruction, parseResizeRequest } from "@/lib/image-resize";
-import { loadChatImages, pruneChatImages, saveChatImages } from "@/lib/chat-image-store";
+import { deleteAllChatImages, loadChatImages, pruneChatImages, saveChatImages } from "@/lib/chat-image-store";
 
 /** Menova AI (/ai) — ChatGPT-style chat interface in Menova branding.
  *  Sidebar (new chat, localStorage history, live daily quota widget),
@@ -682,6 +682,58 @@ export default function MenovaAI() {
       setAuthError(friendlyAuthError(err instanceof Error ? err.message : "Something went wrong."));
     } finally { setAuthBusy(false); }
   }
+  // Deletion workflow (sidebar): confirm -> server verifies auth,
+  // deletes memory/feedback/events, excludes training, audits, and
+  // verifies counts zero -> only then clear this device's cache and
+  // show the success message.
+  async function deleteMyData() {
+    if (!user || busy) return;
+    if (!window.confirm("Delete all your Menova AI data? This permanently deletes your memories, feedback/training records, usage events, and this device's chats, library and images. Your Menova account itself will not be deleted.")) return;
+    setBusy(true);
+    setLoading({ label: "Deleting your data", kind: "text", startedAt: Date.now() });
+    try {
+      const sb = getBrowserSupabase();
+      const { data: sessionData } = sb
+        ? await sb.auth.getSession().catch(() => ({ data: { session: null } }))
+        : { data: { session: null } };
+      const res = await fetch("/api/ai/delete-data", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionData.session?.access_token ? { Authorization: `Bearer ${sessionData.session.access_token}` } : {}),
+        },
+        body: JSON.stringify({ scope: "all", confirm: true }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; verified?: boolean; clientClear?: boolean; reply?: string };
+      if (data.ok && data.verified && data.clientClear) {
+        const uid = user.id;
+        try {
+          localStorage.removeItem(storeKeyFor(uid));
+          localStorage.removeItem(libraryKeyFor(uid));
+        } catch { /* ignore */ }
+        await deleteAllChatImages(uid).catch(() => -1);
+        savedImageIdsRef.current = new Set();
+        setLibrary([]);
+        setLibraryOpen(false);
+        setAttachment(null);
+        setSidebarOpen(false);
+        const freshId = `c${Date.now().toString(36)}`;
+        setActiveId(freshId);
+        persist([{
+          id: freshId, title: "Data deletion",
+          messages: [{ role: "assistant", content: data.reply || "Done ✅ Your Menova AI data has been deleted and verified." }],
+          updatedAt: Date.now(),
+        }]);
+      } else {
+        window.alert(data.reply || "Sorry, the deletion could not be verified, so it was not confirmed. Please try again.");
+      }
+    } catch {
+      window.alert("Sorry, there was a connection problem. Your data was not confirmed deleted. Please try again.");
+    } finally {
+      setBusy(false);
+      setLoading(null);
+    }
+  }
   async function logout() {
     userIdRef.current = null;
     clearPrivateState();
@@ -1068,7 +1120,7 @@ export default function MenovaAI() {
       // NOT auto-retry failures here (that stacked past the network
       // limit and looked stuck). Only retry our own rate limit.
       let res: Response | null = null;
-      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number } = {};
+      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number; deletion?: { ok: boolean; verified: boolean; scope: string; clientClear: boolean } } = {};
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           res = await fetch("/api/ai/chat", {
@@ -1103,6 +1155,36 @@ export default function MenovaAI() {
         return;
       }
       reply = stripImageClaim(data.error === "rate_limited" ? "Please wait a few seconds, then send your message again." : data.reply || "Sorry, no reply was received. Please try again.");
+      // Deletion workflow: server verified counts zero — now wipe
+      // this device's cache for the account (chats, library,
+      // IndexedDB images) before showing the success reply, so the
+      // success message only appears after local clear too.
+      if (data.deletion?.ok && data.deletion.verified && data.deletion.clientClear && data.deletion.scope === "all" && user) {
+        const uid = user.id;
+        {
+          try {
+            localStorage.removeItem(storeKeyFor(uid));
+            localStorage.removeItem(libraryKeyFor(uid));
+          } catch { /* ignore */ }
+          await deleteAllChatImages(uid).catch(() => -1);
+          savedImageIdsRef.current = new Set();
+          setLibrary([]);
+          setLibraryOpen(false);
+          setAttachment(null);
+        }
+        const freshId = `c${Date.now().toString(36)}`;
+        const fresh: Chat[] = [{
+          id: freshId, title: "Data deletion",
+          messages: [{ role: "assistant", content: reply }],
+          updatedAt: Date.now(),
+        }];
+        setBusy(false);
+        setLoading(null);
+        setStreaming(null);
+        setActiveId(freshId);
+        persist(fresh);
+        return;
+      }
     } catch {
       reply = "Sorry, there was a connection problem. Please try again.";
     }
@@ -1228,6 +1310,11 @@ export default function MenovaAI() {
                 </svg>
               </button>
             </div>
+          )}
+          {user && (
+            <button type="button" className="maiBackHome" onClick={deleteMyData} disabled={busy} style={{ background: "none", border: "none", cursor: "pointer", textAlign: "left", padding: 0 }}>
+              🗑 Delete my data
+            </button>
           )}
           <a href="/" className="maiBackHome">← Menova website</a>
         </div>

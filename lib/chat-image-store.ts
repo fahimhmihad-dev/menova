@@ -186,3 +186,26 @@ export async function pruneChatImages(
     if (!existingDb) db.close();
   }
 }
+
+/** Deletion workflow: delete ALL of this user's stored chat images
+ *  (IndexedDB cache) and verify none remain. Never touches other
+ *  accounts. Returns the remaining count (0 = verified clear). */
+export async function deleteAllChatImages(uid: string): Promise<number> {
+  if (!uid) return -1;
+  const db = await openDb();
+  if (!db) return -1;
+  try {
+    const all = await tx<StoredImage[]>(db, "readonly", (s) =>
+      s.index("uid").getAll(uid),
+    );
+    if (all) {
+      await Promise.all(all.map((r) => tx(db, "readwrite", (s) => s.delete(r.key))));
+    }
+    const left = await tx<StoredImage[]>(db, "readonly", (s) =>
+      s.index("uid").getAll(uid),
+    );
+    return left ? left.length : -1;
+  } finally {
+    db.close();
+  }
+}
