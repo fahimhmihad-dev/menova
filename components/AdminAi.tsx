@@ -232,7 +232,7 @@ export default function AdminAi() {
                   <div>
                     <b>{d.status === "completed" ? "✅ Completed" : "❌ Failed"}</b>
                     {" · "}{d.user_email || "Unknown user"}
-                    {" · "}{d.scope === "all" ? "🧹 Full data" : "🧠 Memory only"}
+                    {" · "}{d.scope === "all" ? "🧹 Full data" : d.scope === "memory_item" ? "🧠 Single memory (by ID)" : "🧠 Memory only"}
                     {" · via "}{d.requested_via}
                     {" · "}{fmtTime(d.created_at)}
                     <p>

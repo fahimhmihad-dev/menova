@@ -624,10 +624,14 @@ export async function lookupKnowledge(message: string): Promise<{ fresh: Knowled
       .filter((r) => !isPoisonedText(r.fact) && !isPrivateText(r.fact));
     const scored = rows.map((r) => {
       if (r.topic_key === key) return { r, score: 100 };
-      const hay = `${r.topic} ${r.fact}`.toLowerCase();
-      const hits = keywords.filter((k) => hay.includes(k)).length;
-      // Require most keywords to match so unrelated facts never leak in.
-      const score = keywords.length && hits / keywords.length >= 0.6 ? hits : 0;
+      const hay = ` ${`${r.topic} ${r.fact}`.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ")} `;
+      // Whole-word matches only (substring hits let generic words
+      // like "create" pull in unrelated learned facts/sources).
+      const hits = keywords.filter((k) => hay.includes(` ${k} `)).length;
+      // Require most keywords to match — and at least two when the
+      // query has several — so unrelated facts never leak in.
+      const enough = keywords.length <= 2 ? hits >= 1 : hits >= 2;
+      const score = enough && hits / keywords.length >= 0.6 ? hits : 0;
       return { r, score };
     }).filter((s) => s.score > 0)
       .sort((a, b) => b.score - a.score)

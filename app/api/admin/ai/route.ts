@@ -236,15 +236,17 @@ export async function GET(req: Request) {
       deletions.counts.verified = del.data.filter((r) => r.verified).length;
       deletions.counts.today = del.data.filter((r) => dhakaDay(new Date(r.created_at)) === today).length;
       deletions.counts.allScope = del.data.filter((r) => r.scope === "all").length;
-      deletions.counts.memoryScope = del.data.filter((r) => r.scope === "memory").length;
+      deletions.counts.memoryScope = del.data.filter((r) => r.scope === "memory" || r.scope === "memory_item").length;
       deletions.recent = del.data.map((r) => {
         const steps = (Array.isArray(r.steps) ? r.steps : []) as DeletionStep[];
         const stepOk = (name: string) => steps.find((s) => s.step === name)?.ok;
         const after = (r.counts_after ?? {}) as Record<string, number | null>;
         const zeroVerified = r.verified && Object.values(after).every((n) => n === 0);
-        const vectorIndex = zeroVerified && stepOk("personal_memory_delete")
+        const vectorIndex = zeroVerified && (stepOk("personal_memory_delete") || stepOk("vector_index_cache_clear") || stepOk("verify_absent"))
           ? "confirmed" : r.verified ? "partial" : "failed";
-        const clientCache = r.scope !== "all"
+        const clientCache = r.scope === "memory_item" && stepOk("vector_index_cache_clear") && r.verified
+          ? "confirmed"
+          : r.scope !== "all"
           ? "not_applicable"
           : stepOk("client_cache_clear") && r.verified ? "confirmed"
           : stepOk("client_cache_clear") ? "partial" : "failed";

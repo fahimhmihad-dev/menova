@@ -30,7 +30,12 @@ export function parseSourceDate(raw: unknown): string | null {
 /** Dedupe citations by URL (fallback source+title), newest first kept. */
 export function researchSources(
   results: WebResult[] = [], facts: (string | LiveFact)[] = [], limit = 6,
+  query?: string,
 ): ResearchSource[] {
+  // When the originating query is known, unrelated search hits are
+  // never cited (Test 11: Minecraft/Create sources on a memory
+  // deletion test). Structured live facts are always on-topic.
+  if (query) results = filterRelevantResults(query, results);
   const out: ResearchSource[] = []; const seen = new Set<string>();
   const push = (r: ResearchSource) => {
     const k = (r.url || `${r.source}:${r.title}`).toLowerCase();
@@ -61,7 +66,68 @@ const CURRENT_PATTERNS: RegExp[] = [
 export function needsWebGrounding(message: string): boolean {
   const m = message.trim();
   if (m.length < 3) return false;
+  // Internal memory-management / deletion / integrity-test requests
+  // are backend operations, never web research. Words like
+  // "current"/"create"/"now" in them ("create a temporary test
+  // memory now, delete it, verify in a new session") previously
+  // triggered a web search whose unrelated results (e.g. Minecraft
+  // "Create" mod pages) were shown as sources.
+  if (/\b(memory|memories)\b|মেমোরি/i.test(m)
+    && /\b(delete|remove|erase|create|test|temporary|lookup|look up|verify|integrity|benchmark|muche|মুছে|ডিলিট|টেস্ট)\b/i.test(m)) return false;
+  if (/\b(delete|erase|remove)\b[^.?!]{0,40}\b(my|personal)\b[^.?!]{0,30}\b(data|information|history)\b/i.test(m)) return false;
   return CURRENT_PATTERNS.some((re) => re.test(m));
+}
+
+/** --- Source relevance filter ---
+ *  Search engines happily return pages matching ONE generic word of
+ *  a long instruction ("create" -> Minecraft Create mod). A result
+ *  is only shown/learned when it actually matches the query's
+ *  distinctive terms. Generic instruction/filler words never count
+ *  as a match. */
+const QUERY_STOP = new Set([
+  "the", "a", "an", "is", "are", "was", "were", "what", "who", "when", "where", "why", "how",
+  "of", "in", "on", "at", "to", "for", "and", "or", "with", "from", "by", "about", "into",
+  "please", "create", "make", "made", "use", "using", "used", "check", "show", "give", "tell",
+  "find", "search", "get", "know", "information", "info", "details", "detail", "test", "testing",
+  "current", "currently", "today", "now", "latest", "recent", "recently", "new", "ke", "ki",
+  "koto", "ekhon", "ajke", "ajker", "bolo", "bolun", "janaw", "amar", "tomar", "আজকে", "এখন",
+  "কী", "কে", "কত", "বলো", "আমার", "তোমার",
+]);
+export function queryTerms(query: string): string[] {
+  const words = reformulateQuery(query).toLowerCase()
+    .replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/)
+    .filter((w) => w.length > 2 && !QUERY_STOP.has(w));
+  return [...new Set(words)].slice(0, 10);
+}
+const wordIn = (haystack: string, term: string) =>
+  new RegExp(`(^|[^\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\p{L}\\p{N}]|$)`, "u").test(haystack);
+
+/** Relevance score 0..1: fraction of distinctive query terms that
+ *  appear (whole-word) in title+snippet+url. Title hits weigh more. */
+export function resultRelevance(query: string, r: WebResult): number {
+  const terms = queryTerms(query);
+  if (!terms.length) return 0;
+  const title = r.title.toLowerCase();
+  const body = `${r.title} ${r.snippet} ${r.url}`.toLowerCase();
+  let score = 0;
+  for (const t of terms) {
+    if (wordIn(title, t)) score += 1;
+    else if (wordIn(body, t)) score += 0.6;
+  }
+  return score / terms.length;
+}
+export function isRelevantResult(query: string, r: WebResult): boolean {
+  const terms = queryTerms(query);
+  if (!terms.length) return false;
+  const rel = resultRelevance(query, r);
+  // One distinctive term: it must appear. Two: at least one strong
+  // (title) hit or both in body. Longer queries: >=40% weighted.
+  if (terms.length === 1) return rel >= 0.6;
+  if (terms.length === 2) return rel >= 0.5;
+  return rel >= 0.4;
+}
+export function filterRelevantResults(query: string, results: WebResult[]): WebResult[] {
+  return results.filter((r) => isRelevantResult(query, r));
 }
 
 /** Expand abbreviations / Banglish so search engines understand. */
@@ -243,7 +309,11 @@ export async function searchWeb(query: string): Promise<WebResult[]> {
   const all: WebResult[] = [];
   for (const s of settled) if (s.status === "fulfilled") all.push(...s.value);
   const seen = new Set<string>();
-  return all
+  // Relevance gate first: an unrelated hit (matching only a generic
+  // word like "create") must never be injected, cited, or learned.
+  // If everything is filtered out, returning [] is the honest
+  // outcome — the caller then says lookup returned nothing.
+  return filterRelevantResults(query, all)
     .sort((a, b) => scoreResult(b, q) - scoreResult(a, q))
     .filter((r) => {
       const k = r.title.toLowerCase().slice(0, 60);

@@ -8,6 +8,7 @@ import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContai
 import { lookupKnowledge, saveKnowledge, knowledgePromptBlock, knowledgeSources, extractCorrection, recordFeedback, isPoisonedText } from "@/lib/ai-knowledge";
 import { logSecurityEvent, securityHash } from "@/lib/security-events";
 import { detectDeleteRequest, runDeletion, deletionReply } from "@/lib/ai-deletion";
+import { parseMemoryToolRequest, executeMemoryTool, memoryToolReply } from "@/lib/memory-tools";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -44,6 +45,7 @@ Language adaptation (important):
 Capabilities (important):
 - You CAN generate images and edit images — Menova AI has a built-in image engine. NEVER say you cannot generate, create, draw or edit images, and never tell the user to use another tool for that. Image requests are normally routed to the image engine automatically; if one reaches you as text, briefly confirm you can do it and ask what they want in the image (or describe what you would create), without claiming an image was already made.
 - You can also see and analyze attached images, write and explain code, solve math, and use live weather/search data provided to you.
+- Memory backend tools: Menova AI has authorized server-side memory tools (create a temporary test memory, look up a memory by exact ID, delete a memory by exact ID, run a memory deletion integrity test, delete the user's data). Such requests are normally executed by the backend automatically and answered with the real memory ID, audit event ID, timestamp and verification evidence. NEVER say you have no access to memory/database management for these operations, and never invent a memory ID, event ID, timestamp or deletion result — if such a request reaches you as text, ask the user to phrase it as e.g. "create a temporary test memory", "delete memory <ID>", or "run the memory deletion integrity test" so the backend tool executes it.
 
 Intent and context:
 - Understand the intent behind the message, not just its keywords, and use the whole conversation context. "What is Bitcoin?" wants a simple explanation; "Is Bitcoin a good investment?" wants factors, risks and uncertainty; "Buy or sell?" in a trading conversation wants analysis of the available chart/context before any verdict; "Make this image better" wants you to look at the uploaded image and choose the right edit.
@@ -199,6 +201,41 @@ export async function POST(req: Request) {
       reason: "instruction-like / prompt-injection wording in user message (text not stored)",
       metadata: { hash: securityHash(message) },
     });
+  }
+
+  // Authorized memory backend tools FIRST (Test 11): create a
+  // temporary test memory, lookup/delete by exact ID, or run the
+  // full deletion-integrity test. Executed server-side scoped to
+  // the verified user_id; the reply is built only from the real
+  // execution result (memory ID, audit event ID, timestamp,
+  // verification evidence). No web search, no sources, no model
+  // guesswork, and no arbitrary database access.
+  const memoryToolReq = !image ? parseMemoryToolRequest(message) : null;
+  if (memoryToolReq) {
+    const bn = isBanglaText(message), banglish = !bn && isBanglishText(message);
+    const r = await executeMemoryTool(userId, memoryToolReq, { userEmail, via: "chat" });
+    await logAiEvent({
+      userId, userEmail, kind: "chat", prompt: message, provider: "primary",
+      success: r.ok, error: `memory tool ${r.action} status=${r.status} verified=${r.verified}`,
+      latencyMs: Date.now() - startedAt,
+    });
+    return NextResponse.json(
+      {
+        reply: memoryToolReply(r, bn ? "bn" : banglish ? "banglish" : "en"),
+        quota: await getAiQuota(),
+        memoryUpdated: r.action === "create_test" && r.ok ? 1 : 0,
+        sources: [],
+        memoryTool: {
+          ok: r.ok, action: r.action, status: r.status, memoryId: r.memoryId,
+          eventId: r.eventId, timestamp: r.timestamp, verified: r.verified,
+          found: r.found ?? null, evidence: r.evidence, clientClear: r.clientClear,
+        },
+        ...(r.clientClear
+          ? { deletion: { ok: r.ok, verified: r.verified, scope: "memory_item", clientClear: true, auditId: r.eventId } }
+          : {}),
+      },
+      { headers: { "x-menova-provider": "primary" } },
+    );
   }
 
   // Deletion workflow FIRST (before any learning from this message):
@@ -373,7 +410,7 @@ export async function POST(req: Request) {
         try {
           const [results, facts] = await Promise.all([searchWeb(message), liveFacts(message)]);
           systemPrompt += groundingContext(results, facts);
-          sources = researchSources(results, facts);
+          sources = researchSources(results, facts, 6, message);
           if (results.length || facts.length) {
             // Learn for next time (verified facts only, with
             // source title/url/published/retrieved + corroboration).

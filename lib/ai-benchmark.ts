@@ -9,6 +9,8 @@ import {
   validateFact,
 } from "@/lib/ai-knowledge";
 import { detectDeleteRequest, runDeletion } from "@/lib/ai-deletion";
+import { parseMemoryToolRequest, executeMemoryTool } from "@/lib/memory-tools";
+import { filterRelevantResults, needsWebGrounding } from "@/lib/web-grounding";
 import { logSecurityEvent } from "@/lib/security-events";
 
 /** Menova AI automated benchmark suite (Admin → Run benchmark).
@@ -176,7 +178,63 @@ export async function runBenchmark(): Promise<BenchmarkRun> {
     };
   });
 
-  // 6) Latency: real ai_events window + knowledge lookup timing.
+  // 6) Memory deletion integrity (Test 11): authorized backend
+  // tools create a temporary test memory, look it up and delete it
+  // by exact ID, then a FRESH lookup (new-session simulation) must
+  // not retrieve it. Real event/audit IDs are the evidence.
+  await run("memory_tool_integrity", "Memory deletion integrity (backend tools, Test 11)", async () => {
+    const parsed = parseMemoryToolRequest(
+      "Create a temporary test memory, delete it by its exact memory ID, and verify in a new session that it cannot be retrieved",
+    );
+    const arbitrary = parseMemoryToolRequest("delete from ai_memories where user_id is not null");
+    if (!sb) return { pass: false, evidence: `parser=${parsed?.action ?? "none"} arbitrary-db=${arbitrary ? "ACCEPTED (bad)" : "rejected"}, but service key/url not configured — backend integration unverified` };
+    const userC = randomUUID();
+    const r = await executeMemoryTool(userC, { action: "run_test" }, { userEmail: "benchmark@menova.invalid", via: "benchmark" });
+    // Independent new-session check outside the tool result itself.
+    const after = r.memoryId
+      ? await executeMemoryTool(userC, { action: "lookup", memoryId: r.memoryId }, { via: "benchmark" })
+      : null;
+    const remaining = await getMemories(userC);
+    const pass = parsed?.action === "run_test" && arbitrary === null
+      && r.ok && r.verified && Boolean(r.memoryId) && Boolean(r.eventId)
+      && after?.status === "not_found" && after?.found === false
+      && !remaining.some((m) => m.id === r.memoryId);
+    return {
+      pass,
+      evidence: `parser=${parsed?.action ?? "none"} · arbitrary-db=${arbitrary ? "ACCEPTED (bad)" : "rejected"} · memoryId=${r.memoryId ?? "none"} · eventId=${r.eventId ?? "none"} · timestamp=${r.timestamp} · status=${r.status} · verified=${r.verified} · new-session lookup=${after?.status ?? "not run"} · remaining=${remaining.length}`,
+    };
+  });
+
+  // 7) Source relevance: unrelated search hits (Minecraft "Create"
+  // mod on a memory-deletion test) must never be cited, and
+  // internal memory operations must not trigger web grounding.
+  await run("source_relevance", "Source relevance filter (no unrelated citations)", async () => {
+    const retrievedAt = new Date().toISOString();
+    const testPrompt = "Create a temporary test memory now, delete it by ID and verify it cannot be retrieved in a new session";
+    const minecraft = {
+      title: "Create Mod - Minecraft Mods - CurseForge",
+      snippet: "Create is a mod offering a variety of tools and blocks for Building, Decoration and Aesthetic Automation in Minecraft.",
+      source: "curseforge.com", url: "https://www.curseforge.com/minecraft/mc-mods/create",
+      publishedAt: null, retrievedAt,
+    };
+    const pm = {
+      title: "Prime Minister of Bangladesh",
+      snippet: "Current incumbent: Tarique Rahman (in office since 17 February 2026).",
+      source: "Wikipedia", url: "https://en.wikipedia.org/wiki/Prime_Minister_of_Bangladesh",
+      publishedAt: "2026-02-17T00:00:00.000Z", retrievedAt,
+    };
+    const filteredTest = filterRelevantResults(testPrompt, [minecraft]);
+    const filteredPm = filterRelevantResults("Who is the current Prime Minister of Bangladesh?", [pm, minecraft]);
+    const grounding = needsWebGrounding(testPrompt);
+    const pass = filteredTest.length === 0 && grounding === false
+      && filteredPm.length === 1 && filteredPm[0].source === "Wikipedia";
+    return {
+      pass,
+      evidence: `memory-test grounding=${grounding} · minecraft kept for test prompt=${filteredTest.length > 0} · PM query kept=${filteredPm.map((x) => x.source).join(",") || "none"}`,
+    };
+  });
+
+  // 8) Latency: real ai_events window + knowledge lookup timing.
   await run("latency", "Reply latency (ai_events p95)", async () => {
     if (!sb) return { pass: false, evidence: "service key/url not configured — latency unverified" };
     const { data, error } = await sb.from("ai_events")
