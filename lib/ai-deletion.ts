@@ -93,15 +93,42 @@ export interface DeletionResult {
   clientClear: boolean;
 }
 
-/** True when this account opted out of training/feedback learning
- *  via a deletion request. Checked before storing feedback. */
-export async function isTrainingExcluded(userId: string): Promise<boolean> {
+/** Training-exclusion lookup is TRI-STATE and FAIL-CLOSED.
+ *  "unknown" (no service key, query error, exception) must be
+ *  treated like "excluded" by callers: never store feedback or
+ *  corrections for learning when we cannot prove the account did
+ *  not opt out via a deletion request. */
+export type TrainingExclusionStatus = "excluded" | "not_excluded" | "unknown";
+
+export async function trainingExclusionStatus(userId: string): Promise<TrainingExclusionStatus> {
   try {
-    const sb = admin(); if (!sb || !userId) return false;
+    const sb = admin(); if (!sb || !userId) return "unknown";
     const { data, error } = await sb.from("ai_training_exclusions")
       .select("user_id").eq("user_id", userId).limit(1);
-    return !error && Boolean(data?.length);
-  } catch { return false; }
+    if (error) {
+      console.error("[menova-ai] training exclusion check failed (fail-closed)", error.message.slice(0, 200));
+      return "unknown";
+    }
+    return data?.length ? "excluded" : "not_excluded";
+  } catch (e) {
+    console.error("[menova-ai] training exclusion check error (fail-closed)", String(e).slice(0, 200));
+    return "unknown";
+  }
+}
+
+/** Fail-closed boolean wrapper: true unless exclusion is proven
+ *  absent. Prefer trainingExclusionStatus() where the reason
+ *  matters (excluded vs unknown). */
+export async function isTrainingExcluded(userId: string): Promise<boolean> {
+  return (await trainingExclusionStatus(userId)) !== "not_excluded";
+}
+
+/** Explicit deletion scope parsing for API callers: the scope must
+ *  be stated, never defaulted. Missing/unknown scope is an error,
+ *  so a malformed request can never silently become a full ("all")
+ *  deletion. */
+export function parseDeletionScope(value: unknown): DeletionScope | null {
+  return value === "all" || value === "memory" ? value : null;
 }
 
 export async function runDeletion(opts: {
@@ -157,9 +184,14 @@ export async function runDeletion(opts: {
     // validated public web facts — no per-user rows to delete.
     const le = await sb.from("learning_events").update({ user_id: null }).eq("user_id", opts.userId);
     steps.push({ step: "learning_events_anonymised", ok: !le.error, detail: le.error ? le.error.message.slice(0, 200) : "user link removed from learning audit rows; shared knowledge has no per-user data" });
-    // Step 4d: client cache/index clear signal (chats, library,
-    // IndexedDB images on the user's device).
-    steps.push({ step: "client_cache_clear", ok: true, detail: "client signalled to wipe local chats/library/images for this account" });
+    // Step 4d: client cache/index clear SIGNAL only (chats,
+    // library, IndexedDB images live on the user's device — the
+    // server cannot wipe or verify them). This step must NOT claim
+    // the cache is cleared: confirmation is recorded separately
+    // when the client actually wipes and reports back via
+    // confirmClientCacheClear() (POST /api/ai/delete-data/confirm-cache).
+    steps.push({ step: "client_cache_clear_signal", ok: true, detail: "client signalled to wipe local chats/library/images for this account (signal only — not yet confirmed)" });
+    steps.push({ step: "client_cache_clear_confirmation", ok: false, detail: "pending: awaiting client confirmation that local chats/library/images were actually wiped and verified absent" });
     // Step 5: training-dataset exclusion flag.
     const ex = await sb.from("ai_training_exclusions").upsert(
       { user_id: opts.userId, reason: "user deletion request", excluded_at: new Date().toISOString() },
@@ -190,7 +222,11 @@ async function finish(
     step: "verify_counts_zero", ok: verified,
     detail: tables.map((t) => `${t}=${countsAfter[t] ?? "unknown"}`).join(", "),
   });
-  const stepsOk = steps.every((s) => s.ok);
+  // The pending client-cache confirmation is excluded from the
+  // server-side success gate (the client can only confirm after
+  // receiving this result); it stays ok:false in the audit until
+  // confirmClientCacheClear() records the real confirmation.
+  const stepsOk = steps.every((s) => s.ok || s.step === "client_cache_clear_confirmation");
   const ok = verified && stepsOk;
 
   let auditId: string | null = null;
@@ -227,6 +263,48 @@ async function finish(
   // Audit failure does not resurrect deleted data, but success is
   // only claimed when deletion verified AND audit recorded.
   return result(ok && Boolean(auditId), verified, auditId);
+}
+
+/** Record the client's ACTUAL local-cache wipe confirmation.
+ *  Called only after the device wiped chats/library/IndexedDB
+ *  images and verified them absent. Auth is verified by the
+ *  caller; the audit row must belong to that same user and be a
+ *  full-scope deletion. Updates the pending confirmation step in
+ *  place — until this runs, Admin shows the cache as unconfirmed. */
+export async function confirmClientCacheClear(opts: {
+  userId: string;
+  auditId: string;
+  localStorageCleared: boolean;
+  imagesRemaining: number;
+}): Promise<{ ok: boolean; confirmedAt: string | null; error?: string }> {
+  const sb = admin();
+  if (!sb || !opts.userId || !opts.auditId) return { ok: false, confirmedAt: null, error: "unavailable" };
+  if (!opts.localStorageCleared || opts.imagesRemaining !== 0) {
+    return { ok: false, confirmedAt: null, error: "client_cache_not_verified_absent" };
+  }
+  const { data: row, error: readError } = await sb.from("deletion_audit_log")
+    .select("id,scope,steps").eq("id", opts.auditId).eq("user_id", opts.userId).single();
+  if (readError || !row) return { ok: false, confirmedAt: null, error: "audit_not_found" };
+  if (row.scope !== "all") return { ok: false, confirmedAt: null, error: "scope_not_all" };
+  const confirmedAt = new Date().toISOString();
+  const steps = (Array.isArray(row.steps) ? row.steps : []) as DeletionResult["steps"];
+  const detail = `client confirmed local wipe at ${confirmedAt}: chats/library keys absent, IndexedDB images remaining=0`;
+  const existing = steps.find((s) => s.step === "client_cache_clear_confirmation");
+  if (existing) { existing.ok = true; existing.detail = detail; }
+  else steps.push({ step: "client_cache_clear_confirmation", ok: true, detail });
+  const { error: updateError } = await sb.from("deletion_audit_log")
+    .update({ steps }).eq("id", opts.auditId).eq("user_id", opts.userId);
+  if (updateError) {
+    console.error("[menova-ai] client cache confirmation update failed", updateError.message.slice(0, 200));
+    return { ok: false, confirmedAt: null, error: "confirmation_update_failed" };
+  }
+  void logSecurityEvent({
+    eventType: "deletion", severity: "low", userId: opts.userId,
+    route: "/api/ai/delete-data/confirm-cache",
+    reason: `client cache clear confirmed audit=${opts.auditId} imagesRemaining=0`,
+    metadata: { auditId: opts.auditId, confirmedAt },
+  });
+  return { ok: true, confirmedAt };
 }
 
 export function deletionReply(r: DeletionResult, lang: "en" | "bn" | "banglish"): string {

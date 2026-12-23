@@ -8,7 +8,7 @@ import {
   sourceRegistryEntry, statusForConfidence,
   type LearningDecision, type LearningEventInput,
 } from "@/lib/learning-policy";
-import { isTrainingExcluded } from "@/lib/ai-deletion";
+import { trainingExclusionStatus } from "@/lib/ai-deletion";
 
 export {
   AUTO_APPROVE_CONFIDENCE, QUARANTINE_CONFIDENCE, SOURCE_CONFIDENCE,
@@ -520,15 +520,35 @@ export async function saveKnowledge(
  * and kept only as feedback + a learning_events audit row; a registry
  * source must state the fact for it to enter knowledge. Private/
  * poisoned text is rejected outright. */
+export interface RecordFeedbackResult {
+  ok: boolean;
+  /** recorded | excluded | exclusion_unknown (fail-closed) |
+   *  rejected (poisoned/private) | insert_failed | update_failed |
+   *  unavailable. ok is true ONLY when the feedback row was
+   *  actually inserted (and any knowledge updates succeeded). */
+  reason: "recorded" | "excluded" | "exclusion_unknown" | "rejected" | "insert_failed" | "update_failed" | "unavailable";
+}
+
 export async function recordFeedback(opts: {
   userId: string; userEmail?: string; rating: 1 | -1;
   prompt?: string; reply?: string; correction?: string;
-}): Promise<boolean> {
+}): Promise<RecordFeedbackResult> {
   try {
-    const sb = admin(); if (!sb || !opts.userId) return false;
-    // Training-dataset exclusion (deletion workflow): this account's
-    // feedback/corrections are never stored or used for learning.
-    if (await isTrainingExcluded(opts.userId)) return false;
+    const sb = admin(); if (!sb || !opts.userId) return { ok: false, reason: "unavailable" };
+    // Training-dataset exclusion (deletion workflow) is tri-state
+    // and FAIL-CLOSED: "excluded" and "unknown" (check failed) both
+    // block storing this account's feedback/corrections for learning.
+    const exclusion = await trainingExclusionStatus(opts.userId);
+    if (exclusion !== "not_excluded") {
+      if (exclusion === "unknown") {
+        void logSecurityEvent({
+          eventType: "poisoning_rejected", severity: "medium",
+          userId: opts.userId, userEmail: opts.userEmail, route: "/api/ai/feedback",
+          reason: "feedback not stored: training-exclusion status unknown (fail-closed)",
+        });
+      }
+      return { ok: false, reason: exclusion === "excluded" ? "excluded" : "exclusion_unknown" };
+    }
     const prompt = sanitizeFact(opts.prompt || "").slice(0, 500);
     const correction = opts.correction ? sanitizeFact(opts.correction).slice(0, 500) : "";
     if ((prompt && isPoisonedText(prompt)) || (correction && (isPoisonedText(correction) || isPrivateText(correction)))) {
@@ -538,7 +558,7 @@ export async function recordFeedback(opts: {
         reason: "feedback/correction rejected: instruction-like or private text (not stored)",
         metadata: { hash: securityHash(prompt + correction) },
       });
-      return false;
+      return { ok: false, reason: "rejected" };
     }
     const events: LearningEventInput[] = [{
       eventType: "feedback", decision: "recorded",
@@ -552,17 +572,30 @@ export async function recordFeedback(opts: {
       factHash: correction ? factHash(correction) : null,
       metadata: { rating: opts.rating, hasCorrection: !!correction },
     }];
-    await sb.from("ai_feedback").insert({
+    const { error: insertError } = await sb.from("ai_feedback").insert({
       user_id: opts.userId, user_email: opts.userEmail || null,
       rating: opts.rating, prompt: prompt || null,
       reply: sanitizeFact(opts.reply || "").slice(0, 1000) || null,
       correction: correction || null,
       status: correction ? "unverified" : "recorded",
     });
+    if (insertError) {
+      // Never report feedback as recorded (or adjust knowledge
+      // confidence) when the row was not actually stored.
+      console.error("[menova-ai] feedback insert failed", insertError.message.slice(0, 200));
+      events[0] = { ...events[0], decision: "failed", status: "failed", reason: `feedback insert failed: ${insertError.message.slice(0, 160)}` };
+      await logLearningEvents(events);
+      return { ok: false, reason: "insert_failed" };
+    }
     if (prompt) {
       const key = topicKey(prompt);
-      const { data } = await sb.from("ai_knowledge")
+      const { data, error: knowledgeError } = await sb.from("ai_knowledge")
         .select("id,confidence,feedback_score,status").eq("topic_key", key).limit(10);
+      if (knowledgeError) {
+        console.error("[menova-ai] feedback knowledge lookup failed", knowledgeError.message.slice(0, 200));
+        await logLearningEvents(events);
+        return { ok: false, reason: "update_failed" };
+      }
       for (const r of (data as { id: string; confidence: number | null; feedback_score: number | null; status: string | null }[]) || []) {
         const score = (r.feedback_score || 0) + opts.rating;
         const confidence = Math.max(10, Math.min(98, (r.confidence ?? 75) + opts.rating * 2));
@@ -574,7 +607,12 @@ export async function recordFeedback(opts: {
         if (r.status === "verified" || r.status === "quarantined" || r.status === "unverified") {
           status = score <= -3 ? "conflicted" : statusForConfidence(confidence);
         }
-        await sb.from("ai_knowledge").update({ feedback_score: score, confidence, status, updated_at: new Date().toISOString() }).eq("id", r.id);
+        const { error: updateError } = await sb.from("ai_knowledge").update({ feedback_score: score, confidence, status, updated_at: new Date().toISOString() }).eq("id", r.id);
+        if (updateError) {
+          console.error("[menova-ai] feedback knowledge update failed", updateError.message.slice(0, 200));
+          await logLearningEvents(events);
+          return { ok: false, reason: "update_failed" };
+        }
         if (status !== r.status) events.push({
           eventType: status === "verified" ? "promotion" : "demotion",
           decision: status === "verified" ? "promoted" : "demoted",
@@ -590,8 +628,8 @@ export async function recordFeedback(opts: {
       // later enter knowledge through the normal gate.
     }
     await logLearningEvents(events);
-    return true;
-  } catch (e) { console.error("[menova-ai] feedback save error", String(e).slice(0, 200)); return false; }
+    return { ok: true, reason: "recorded" };
+  } catch (e) { console.error("[menova-ai] feedback save error", String(e).slice(0, 200)); return { ok: false, reason: "unavailable" }; }
 }
 
 /** Find learned facts relevant to this message (exact topic first,

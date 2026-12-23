@@ -238,7 +238,7 @@ export default function AdminAi() {
                     <p>
                       {d.verified ? "🔍 Verified: counts re-queried at zero" : "⚠️ Not verified zero"}
                       {" · "}Vector/search index: {d.vectorIndex === "confirmed" ? "✅ confirmed cleared" : d.vectorIndex === "partial" ? "⚠️ partial" : "❌ not confirmed"}
-                      {" · "}Client cache: {d.clientCache === "confirmed" ? "✅ wipe confirmed in workflow" : d.clientCache === "not_applicable" ? "— memory-only scope" : d.clientCache === "partial" ? "⚠️ signal sent, unverified" : "❌ not confirmed"}
+                      {" · "}Client cache: {d.clientCache === "confirmed" ? "✅ wipe confirmed in workflow" : d.clientCache === "not_applicable" ? "— memory-only scope" : d.clientCache === "pending_confirmation" || d.clientCache === "partial" ? "⏳ signal sent, awaiting client confirmation" : "❌ not confirmed"}
                     </p>
                     <small>
                       Before: {Object.entries(d.counts_before ?? {}).map(([t, n]) => `${t}=${n ?? "?"}`).join(", ") || "—"}

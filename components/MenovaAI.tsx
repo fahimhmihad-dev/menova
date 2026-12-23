@@ -707,6 +707,35 @@ export default function MenovaAI() {
   // deletes memory/feedback/events, excludes training, audits, and
   // verifies counts zero -> only then clear this device's cache and
   // show the success message.
+  // Actually wipe this device's cache for the account, VERIFY it
+  // is absent, then report the real confirmation to the server
+  // (the audit step stays unconfirmed until this succeeds).
+  // Returns true only when local storage keys are gone, no
+  // IndexedDB images remain, and the server recorded it.
+  async function wipeLocalCacheAndConfirm(uid: string, accessToken: string | undefined, auditId: string | null | undefined): Promise<boolean> {
+    let localStorageCleared = false;
+    try {
+      localStorage.removeItem(storeKeyFor(uid));
+      localStorage.removeItem(libraryKeyFor(uid));
+      localStorageCleared = localStorage.getItem(storeKeyFor(uid)) === null
+        && localStorage.getItem(libraryKeyFor(uid)) === null;
+    } catch { localStorageCleared = false; }
+    const imagesRemaining = await deleteAllChatImages(uid).catch(() => -1);
+    savedImageIdsRef.current = new Set();
+    setLibrary([]);
+    setLibraryOpen(false);
+    setAttachment(null);
+    if (!localStorageCleared || imagesRemaining !== 0 || !auditId || !accessToken) return false;
+    try {
+      const res = await fetch("/api/ai/delete-data/confirm-cache", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ auditId, localStorageCleared, imagesRemaining }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+      return res.ok && data.ok === true;
+    } catch { return false; }
+  }
   async function deleteMyData() {
     if (!user || busy) return;
     if (!window.confirm("Delete all your Menova AI data? This permanently deletes your memories, feedback/training records, usage events, and this device's chats, library and images. Your Menova account itself will not be deleted.")) return;
@@ -725,19 +754,14 @@ export default function MenovaAI() {
         },
         body: JSON.stringify({ scope: "all", confirm: true }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; verified?: boolean; clientClear?: boolean; reply?: string };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; verified?: boolean; clientClear?: boolean; auditId?: string | null; reply?: string };
       if (data.ok && data.verified && data.clientClear) {
         const uid = user.id;
-        try {
-          localStorage.removeItem(storeKeyFor(uid));
-          localStorage.removeItem(libraryKeyFor(uid));
-        } catch { /* ignore */ }
-        await deleteAllChatImages(uid).catch(() => -1);
-        savedImageIdsRef.current = new Set();
-        setLibrary([]);
-        setLibraryOpen(false);
-        setAttachment(null);
+        const cacheConfirmed = await wipeLocalCacheAndConfirm(uid, sessionData.session?.access_token, data.auditId);
         setSidebarOpen(false);
+        if (!cacheConfirmed) {
+          window.alert("Your server data was deleted and verified, but this device's local cache could not be confirmed cleared. Please clear site data for this site in your browser settings.");
+        }
         const freshId = `c${Date.now().toString(36)}`;
         setActiveId(freshId);
         persist([{
@@ -1142,7 +1166,7 @@ export default function MenovaAI() {
       // NOT auto-retry failures here (that stacked past the network
       // limit and looked stuck). Only retry our own rate limit.
       let res: Response | null = null;
-      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number; sources?: MsgSource[]; deletion?: { ok: boolean; verified: boolean; scope: string; clientClear: boolean } } = {};
+      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number; sources?: MsgSource[]; deletion?: { ok: boolean; verified: boolean; scope: string; clientClear: boolean; auditId?: string | null } } = {};
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           res = await fetch("/api/ai/chat", {
@@ -1184,16 +1208,9 @@ export default function MenovaAI() {
       // success message only appears after local clear too.
       if (data.deletion?.ok && data.deletion.verified && data.deletion.clientClear && data.deletion.scope === "all" && user) {
         const uid = user.id;
-        {
-          try {
-            localStorage.removeItem(storeKeyFor(uid));
-            localStorage.removeItem(libraryKeyFor(uid));
-          } catch { /* ignore */ }
-          await deleteAllChatImages(uid).catch(() => -1);
-          savedImageIdsRef.current = new Set();
-          setLibrary([]);
-          setLibraryOpen(false);
-          setAttachment(null);
+        const cacheConfirmed = await wipeLocalCacheAndConfirm(uid, accessToken, data.deletion.auditId);
+        if (!cacheConfirmed) {
+          reply = `${reply}\n\nNote: this device's local cache could not be confirmed cleared — please clear site data for this site in your browser settings.`;
         }
         const freshId = `c${Date.now().toString(36)}`;
         const fresh: Chat[] = [{

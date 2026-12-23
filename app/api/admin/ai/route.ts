@@ -244,12 +244,16 @@ export async function GET(req: Request) {
         const zeroVerified = r.verified && Object.values(after).every((n) => n === 0);
         const vectorIndex = zeroVerified && (stepOk("personal_memory_delete") || stepOk("vector_index_cache_clear") || stepOk("verify_absent"))
           ? "confirmed" : r.verified ? "partial" : "failed";
-        const clientCache = r.scope === "memory_item" && stepOk("vector_index_cache_clear") && r.verified
-          ? "confirmed"
-          : r.scope !== "all"
+        // Client cache counts as confirmed ONLY when the device
+        // actually wiped it and reported back
+        // (client_cache_clear_confirmation). The server signal
+        // alone (new or legacy step name) is "pending", never
+        // confirmed.
+        const clientCache = r.scope !== "all"
           ? "not_applicable"
-          : stepOk("client_cache_clear") && r.verified ? "confirmed"
-          : stepOk("client_cache_clear") ? "partial" : "failed";
+          : stepOk("client_cache_clear_confirmation") && r.verified ? "confirmed"
+          : stepOk("client_cache_clear_signal") || stepOk("client_cache_clear") ? "pending_confirmation"
+          : "failed";
         if (clientCache === "confirmed") deletions.counts.cacheConfirmed++;
         return { ...r, steps, vectorIndex, clientCache };
       });

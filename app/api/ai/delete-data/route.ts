@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { logSecurityEvent } from "@/lib/security-events";
-import { runDeletion, deletionReply, type DeletionScope } from "@/lib/ai-deletion";
+import { runDeletion, deletionReply, parseDeletionScope } from "@/lib/ai-deletion";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,12 @@ export async function POST(req: Request) {
   if (b.confirm !== true) {
     return NextResponse.json({ error: "confirmation_required", ok: false }, { status: 400 });
   }
-  const scope: DeletionScope = b.scope === "memory" ? "memory" : "all";
+  // Scope must be EXPLICIT ("all" | "memory") — never default a
+  // missing/unknown scope to a full deletion.
+  const scope = parseDeletionScope(b.scope);
+  if (!scope) {
+    return NextResponse.json({ error: "scope_required", ok: false, detail: 'scope must be explicitly "all" or "memory"' }, { status: 400 });
+  }
   const r = await runDeletion({ userId, userEmail, scope, authVerified: true, requestedVia: "api" });
   return NextResponse.json(
     {

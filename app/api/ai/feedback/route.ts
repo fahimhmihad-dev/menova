@@ -29,12 +29,15 @@ export async function POST(req: Request) {
   };
   const rating = b.rating === 1 ? 1 : b.rating === -1 ? -1 : 0;
   if (!rating) return NextResponse.json({ error: "rating must be 1 or -1" }, { status: 400 });
-  const ok = await recordFeedback({
+  const result = await recordFeedback({
     userId, userEmail, rating,
     prompt: (b.prompt || "").toString().slice(0, 500),
     reply: (b.reply || "").toString().slice(0, 1000),
     correction: (b.correction || "").toString().slice(0, 500),
   });
-  await logAiEvent({ userId, userEmail, kind: "chat", prompt: (b.prompt || "").toString().slice(0, 200), provider: "primary", success: ok, error: `feedback ${rating > 0 ? "up" : "down"}${b.correction ? " + correction (unverified)" : ""}`, latencyMs: Date.now() - startedAt });
-  return NextResponse.json({ ok });
+  await logAiEvent({ userId, userEmail, kind: "chat", prompt: (b.prompt || "").toString().slice(0, 200), provider: "primary", success: result.ok, error: `feedback ${rating > 0 ? "up" : "down"}${b.correction ? " + correction (unverified)" : ""} reason=${result.reason}`, latencyMs: Date.now() - startedAt });
+  // Excluded/rejected feedback is a deliberate no-store (200);
+  // storage failures are real errors (500) — never claim recorded.
+  const status = result.ok || result.reason === "excluded" || result.reason === "rejected" ? 200 : 500;
+  return NextResponse.json({ ok: result.ok, reason: result.reason }, { status });
 }
