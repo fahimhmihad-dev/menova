@@ -1716,3 +1716,5 @@ html[data-theme="dark"] .maiWeatherCond{color:#ececec}
 html[data-theme="dark"] .maiWeatherFeels,html[data-theme="dark"] .maiWeatherCell dt,html[data-theme="dark"] .maiWeatherUpdated{color:#a3a3a3}
 html[data-theme="dark"] .maiWeatherGrid{border-top-color:#2a2a2a}
 .maiGenVideo{display:block;max-width:520px;width:100%;border-radius:16px;margin-top:10px;background:#000}
+
+.maiFeedback{display:flex;align-items:center;gap:6px;margin-top:8px}.maiFeedback button{border:1px solid var(--line,#e5e7eb);background:transparent;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:14px;line-height:1;opacity:.75}.maiFeedback button:hover:not(:disabled){opacity:1}.maiFeedback button.on{opacity:1;border-color:#ea481d;background:rgba(234,72,29,.12)}.maiFeedback button:disabled{cursor:default}.maiFeedback small{color:var(--gray,#6b7280);font-size:12.5px}

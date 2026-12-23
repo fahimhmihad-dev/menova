@@ -17,7 +17,7 @@ import { loadChatImages, pruneChatImages, saveChatImages } from "@/lib/chat-imag
  *  message thread with markdown + code copy, rounded composer.
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
-interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean }
+interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean; feedback?: 1 | -1 }
 interface Attachment { kind: "image" | "text"; name: string; dataUrl?: string; text?: string }
 interface Chat { id: string; title: string; messages: Msg[]; updatedAt: number }
 interface Quota { limit: number; used: number; remaining: number; resetAt: string; tracked: boolean }
@@ -617,6 +617,27 @@ export default function MenovaAI() {
     taRef.current?.focus();
   }
 
+  // Feedback learning: thumbs up/down teaches Menova AI (adjusts
+  // learned-fact confidence server-side; corrections typed in chat
+  // are stored unverified until a trusted source confirms them).
+  async function sendFeedback(index: number, rating: 1 | -1) {
+    const msg = messages[index];
+    if (!msg || msg.role !== "assistant" || msg.feedback || !activeId) return;
+    const prompt = [...messages.slice(0, index)].reverse().find((m) => m.role === "user")?.content || "";
+    persist(visibleChats.map((c) => c.id === activeId
+      ? { ...c, messages: c.messages.map((m, i) => (i === index ? { ...m, feedback: rating } : m)) }
+      : c));
+    try {
+      const sb = getBrowserSupabase();
+      const { data } = sb ? await sb.auth.getSession().catch(() => ({ data: { session: null } })) : { data: { session: null } };
+      await fetch("/api/ai/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(data.session?.access_token ? { Authorization: `Bearer ${data.session.access_token}` } : {}) },
+        body: JSON.stringify({ rating, prompt: prompt.slice(0, 500), reply: msg.content.slice(0, 1000) }),
+      });
+    } catch { /* feedback is best-effort */ }
+  }
+
   function deleteChat(id: string) {
     persist(visibleChats.filter((c) => c.id !== id));
     if (activeId === id) setActiveId(null);
@@ -1019,7 +1040,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = visibleChats.find((c) => c.id === chatId);
-      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, memoryUpdated: _mu, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
+      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, memoryUpdated: _mu, feedback: _fb, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
       baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
@@ -1290,6 +1311,13 @@ export default function MenovaAI() {
                     <div className="maiAnswer">
                       {m.memoryUpdated && <span className="maiMemoryBadge" role="status">🧠 Memory Updated <b aria-hidden="true">✓</b></span>}
                       <Markdown text={m.content} />
+                      {!m.image && !m.video && (
+                        <span className="maiFeedback">
+                          <button type="button" aria-label="Good answer" title="Good answer — Menova AI learns from this" disabled={Boolean(m.feedback)} className={m.feedback === 1 ? "on" : ""} onClick={() => sendFeedback(i, 1)}>👍</button>
+                          <button type="button" aria-label="Bad answer" title="Bad answer — then tell me the correction in chat" disabled={Boolean(m.feedback)} className={m.feedback === -1 ? "on" : ""} onClick={() => sendFeedback(i, -1)}>👎</button>
+                          {m.feedback && <small>{m.feedback === 1 ? "Thanks! Noted ✓" : "Thanks — tell me the correction and I'll verify & learn ✓"}</small>}
+                        </span>
+                      )}
                       {m.image && (
                         <>
                           <div className="maiGenWrap">

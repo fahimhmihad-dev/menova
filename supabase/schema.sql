@@ -289,3 +289,30 @@ create table if not exists public.ai_knowledge (
 alter table public.ai_knowledge enable row level security;
 create index if not exists ai_knowledge_topic_key_idx on public.ai_knowledge(topic_key);
 create index if not exists ai_knowledge_expires_idx on public.ai_knowledge(expires_at);
+
+-- Self-learning policy (2026-12-23): validation confidence/source/date,
+-- verified vs unverified vs conflicted separation, dedupe hash,
+-- corroboration, feedback learning. User memories stay separate
+-- (ai_memories, status 'user'); unverified/conflicted knowledge is
+-- never injected into answers.
+alter table public.ai_knowledge add column if not exists confidence integer not null default 75;
+alter table public.ai_knowledge add column if not exists status text not null default 'verified';
+alter table public.ai_knowledge add column if not exists fact_hash text;
+alter table public.ai_knowledge add column if not exists corroboration_count integer not null default 1;
+alter table public.ai_knowledge add column if not exists conflict_note text;
+alter table public.ai_knowledge add column if not exists feedback_score integer not null default 0;
+alter table public.ai_knowledge add column if not exists last_validated_at timestamptz;
+alter table public.ai_memories add column if not exists confidence integer not null default 90;
+alter table public.ai_memories add column if not exists source text not null default 'user';
+alter table public.ai_memories add column if not exists status text not null default 'user';
+create table if not exists public.ai_feedback (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid, user_email text, rating integer not null,
+  prompt text, reply text, correction text,
+  status text not null default 'unverified',
+  created_at timestamptz not null default now()
+);
+alter table public.ai_feedback enable row level security;
+create index if not exists ai_knowledge_status_idx on public.ai_knowledge(status);
+create index if not exists ai_knowledge_hash_idx on public.ai_knowledge(fact_hash);
+create index if not exists ai_feedback_created_idx on public.ai_feedback(created_at desc);

@@ -27,8 +27,10 @@ interface AiData {
   recentErrors: AiEventRow[];
   events: AiEventRow[];
   knowledge?: {
-    count: number; fresh: number;
-    recent: { id: string; topic: string; fact: string; source: string; learned_at: string; expires_at: string; hit_count: number }[];
+    count: number; fresh: number; verified?: number; unverified?: number;
+    conflicted?: number; avgConfidence?: number | null;
+    recent: { id: string; topic: string; fact: string; source: string; learned_at: string; expires_at: string; hit_count: number; confidence?: number | null; status?: string | null; corroboration_count?: number | null; conflict_note?: string | null; feedback_score?: number | null }[];
+    feedback?: { up: number; down: number; corrections: number; recent: { id: string; user_email: string | null; rating: number; prompt: string | null; correction: string | null; status: string; created_at: string }[] };
   };
 }
 
@@ -80,13 +82,16 @@ export default function AdminAi() {
             <div><small>Total errors</small><strong>{s.totalErrors}</strong></div>
             <div><small>Unique users</small><strong>{s.totalUsers}</strong></div>
             <div><small>🧠 Learned facts</small><strong>{data.knowledge?.count ?? 0}</strong></div>
+            <div><small>✅ Verified / ⚠️ Unverified</small><strong>{data.knowledge?.verified ?? 0} / {data.knowledge?.unverified ?? 0}</strong></div>
+            <div><small>🎯 Avg confidence</small><strong>{data.knowledge?.avgConfidence != null ? `${data.knowledge.avgConfidence}%` : "—"}</strong></div>
+            <div><small>👍 / 👎 Feedback</small><strong>{data.knowledge?.feedback?.up ?? 0} / {data.knowledge?.feedback?.down ?? 0}</strong></div>
           </div>
           {data.knowledge && data.knowledge.recent.length > 0 && (
             <>
               <h2>🧠 Self-learning knowledge</h2>
               <p style={{ color: "var(--gray)" }}>
-                Verified public facts Menova AI learned from the internet ({data.knowledge.count} total, {data.knowledge.fresh} fresh in latest list).
-                Reused in future answers and refreshed when stale. No private user data is stored here.
+                Public facts Menova AI learned from the internet ({data.knowledge.count} total · {data.knowledge.verified ?? 0} verified · {data.knowledge.unverified ?? 0} unverified · {data.knowledge.conflicted ?? 0} conflicted · avg confidence {data.knowledge.avgConfidence ?? "—"}%).
+                Only verified facts are reused in answers; unverified user corrections wait for trusted-source corroboration. Refreshed when stale. No private user data is stored here.
               </p>
               {data.knowledge.recent.map((k) => (
                 <div className="leadRow" key={k.id}>
@@ -94,7 +99,31 @@ export default function AdminAi() {
                     <b>{k.topic}</b> · {k.source} · learned {fmtTime(k.learned_at)}
                     {new Date(k.expires_at).getTime() <= Date.now() ? " · stale (will refresh)" : ""}
                     <p>{k.fact}</p>
-                    <small>Reused {k.hit_count} time{k.hit_count === 1 ? "" : "s"}</small>
+                    <small>
+                      {k.status === "unverified" ? "⚠️ Unverified (not used in answers)" : k.status === "conflicted" ? "⚔️ Conflicted (not used until refreshed)" : "✅ Verified"}
+                      {" · 🎯 "}{k.confidence ?? 75}% confidence
+                      {(k.corroboration_count ?? 1) > 1 ? ` · corroborated ×${k.corroboration_count}` : ""}
+                      {k.feedback_score ? ` · feedback ${k.feedback_score > 0 ? "+" : ""}${k.feedback_score}` : ""}
+                      {" · reused "}{k.hit_count} time{k.hit_count === 1 ? "" : "s"}
+                      {k.conflict_note ? <><br />{k.conflict_note}</> : null}
+                    </small>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+          {data.knowledge?.feedback && data.knowledge.feedback.recent.length > 0 && (
+            <>
+              <h2>👍👎 Feedback learning</h2>
+              <p style={{ color: "var(--gray)" }}>
+                {data.knowledge.feedback.up} positive · {data.knowledge.feedback.down} negative · {data.knowledge.feedback.corrections} corrections (stored unverified until a trusted source confirms them).
+              </p>
+              {data.knowledge.feedback.recent.map((f) => (
+                <div className="leadRow" key={f.id}>
+                  <div>
+                    <b>{f.rating === 1 ? "👍" : "👎"} {f.user_email || "Unknown user"}</b> · {fmtTime(f.created_at)}
+                    {f.prompt && <p>“{f.prompt}”</p>}
+                    {f.correction && <small>Correction (unverified): {f.correction}</small>}
                   </div>
                 </div>
               ))}

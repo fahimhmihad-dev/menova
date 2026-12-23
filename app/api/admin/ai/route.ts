@@ -88,20 +88,47 @@ export async function GET(req: Request) {
     .slice(0, 100);
 
   // Global self-learning knowledge (internet facts learned from web
-  // grounding). Best-effort: table may not exist on old databases.
-  let knowledge: { count: number; fresh: number; recent: unknown[] } = { count: 0, fresh: 0, recent: [] };
+  // grounding) with validation state: confidence, verified /
+  // unverified / conflicted separation, corroboration, feedback.
+  // Best-effort: table/columns may not exist on old databases.
+  let knowledge: {
+    count: number; fresh: number; verified: number; unverified: number;
+    conflicted: number; avgConfidence: number | null; recent: unknown[];
+    feedback: { up: number; down: number; corrections: number; recent: unknown[] };
+  } = { count: 0, fresh: 0, verified: 0, unverified: 0, conflicted: 0, avgConfidence: null, recent: [], feedback: { up: 0, down: 0, corrections: 0, recent: [] } };
   try {
-    const { data: kRows, count: kCount } = await sb
-      .from("ai_knowledge")
-      .select("id,topic,fact,source,source_url,learned_at,expires_at,hit_count", { count: "exact" })
-      .order("learned_at", { ascending: false })
-      .limit(20);
+    const cols = "id,topic,fact,source,source_url,learned_at,expires_at,hit_count,confidence,status,corroboration_count,conflict_note,feedback_score,last_validated_at";
+    let res = await sb.from("ai_knowledge").select(cols, { count: "exact" })
+      .order("learned_at", { ascending: false }).limit(200);
+    if (res.error) {
+      res = await sb.from("ai_knowledge")
+        .select("id,topic,fact,source,source_url,learned_at,expires_at,hit_count", { count: "exact" })
+        .order("learned_at", { ascending: false }).limit(200) as typeof res;
+    }
+    const kRows = (res.data ?? []) as Record<string, unknown>[];
     const now = Date.now();
+    const confs = kRows.map((r) => r.confidence).filter((n): n is number => typeof n === "number");
     knowledge = {
-      count: kCount ?? (kRows?.length ?? 0),
-      fresh: (kRows ?? []).filter((r) => new Date(r.expires_at).getTime() > now).length,
-      recent: kRows ?? [],
+      ...knowledge,
+      count: res.count ?? kRows.length,
+      fresh: kRows.filter((r) => new Date(r.expires_at as string).getTime() > now && (!r.status || r.status === "verified")).length,
+      verified: kRows.filter((r) => !r.status || r.status === "verified").length,
+      unverified: kRows.filter((r) => r.status === "unverified").length,
+      conflicted: kRows.filter((r) => r.status === "conflicted").length,
+      avgConfidence: confs.length ? Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) : null,
+      recent: kRows.slice(0, 20),
     };
+    const fb = await sb.from("ai_feedback")
+      .select("id,user_email,rating,prompt,correction,status,created_at")
+      .order("created_at", { ascending: false }).limit(200);
+    if (!fb.error && fb.data) {
+      knowledge.feedback = {
+        up: fb.data.filter((r) => r.rating === 1).length,
+        down: fb.data.filter((r) => r.rating === -1).length,
+        corrections: fb.data.filter((r) => r.correction).length,
+        recent: fb.data.slice(0, 10),
+      };
+    }
   } catch { /* keep zeros */ }
 
   return NextResponse.json({
