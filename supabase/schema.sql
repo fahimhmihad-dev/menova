@@ -316,3 +316,39 @@ alter table public.ai_feedback enable row level security;
 create index if not exists ai_knowledge_status_idx on public.ai_knowledge(status);
 create index if not exists ai_knowledge_hash_idx on public.ai_knowledge(fact_hash);
 create index if not exists ai_feedback_created_idx on public.ai_feedback(created_at desc);
+
+-- Self-learning roadmap gaps (2026-12-23): confidence gate
+-- (>=90 auto-approve / 65-89 quarantine / <65 reject), source
+-- registry credibility (lib/learning-policy.ts), learning_events
+-- audit log, hybrid shared-verified + private per-user memory.
+-- No model-weight training: learning is retrieval + memory only.
+create table if not exists public.learning_events (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null,
+  decision text not null,
+  topic_key text,
+  topic text,
+  source text,
+  source_url text,
+  confidence integer,
+  status text,
+  reason text,
+  fact_hash text,
+  knowledge_id uuid,
+  user_id uuid,
+  metadata jsonb,
+  created_at timestamptz not null default now()
+);
+alter table public.learning_events enable row level security;
+create index if not exists learning_events_created_idx on public.learning_events(created_at desc);
+create index if not exists learning_events_decision_idx on public.learning_events(decision);
+create index if not exists learning_events_topic_key_idx on public.learning_events(topic_key);
+create index if not exists learning_events_type_idx on public.learning_events(event_type);
+-- Reclassify existing knowledge under the 90/65 gate: facts approved
+-- under the old >=70 rule move to quarantine until corroborated.
+update public.ai_knowledge set status = 'quarantined', updated_at = now()
+  where status = 'verified' and confidence < 90;
+update public.ai_knowledge set status = 'quarantined', updated_at = now()
+  where status = 'unverified' and confidence >= 65 and confidence < 90;
+update public.ai_knowledge set status = 'verified', updated_at = now()
+  where status in ('quarantined','unverified') and confidence >= 90;

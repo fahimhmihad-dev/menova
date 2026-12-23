@@ -33,7 +33,7 @@ const learned = learnableFacts([
   { title: "Prime Minister of Bangladesh", snippet: "Current incumbent: X (in office since 2026).", source: "Wikipedia", url: "https://en.wikipedia.org/wiki/x" },
   { title: "Random blog", snippet: "Some unverified claim about the prime minister here.", source: "randomblog.example", url: "https://randomblog.example" },
 ], ["Bitcoin (BTC) live price: $100,000 (source: CoinGecko, fetched just now)."]);
-assert.equal(learned.length, 2);
+assert.equal(learned.length, 2); // Wikipedia quarantined (82) + CoinGecko auto-approved (95)
 assert(learned.some((l) => l.source === "Wikipedia"));
 assert(learned.some((l) => l.source === "CoinGecko" && !l.fact.includes("source:")));
 console.log("ai-knowledge tests pass");
@@ -63,4 +63,53 @@ console.log("ai-knowledge tests pass");
     assert2(dup[0].confidence > 82);
     console.log("self-learning policy tests pass");
   }
+}
+
+// --- roadmap gaps: 90/65 gate, source registry, quarantine ---
+{
+  const m = await import("../lib/ai-knowledge.ts");
+  const policy = await import("../lib/learning-policy.ts");
+  const assert3 = (await import("node:assert")).default;
+  // Threshold boundaries
+  assert3.equal(policy.decisionForConfidence(90), "auto_approved");
+  assert3.equal(policy.decisionForConfidence(89), "quarantined");
+  assert3.equal(policy.decisionForConfidence(65), "quarantined");
+  assert3.equal(policy.decisionForConfidence(64), "rejected");
+  assert3.equal(policy.statusForConfidence(95), "verified");
+  assert3.equal(policy.statusForConfidence(82), "quarantined");
+  assert3.equal(policy.statusForConfidence(30), "rejected");
+  // Source registry credibility
+  assert3.equal(policy.sourceConfidence("CoinGecko"), 95);
+  assert3.equal(policy.sourceConfidence("Wikipedia"), 82);
+  assert3.equal(policy.sourceConfidence("randomblog.example"), 0);
+  assert3.equal(policy.sourceRegistryEntry("BBC").tier, "auto_approve");
+  assert3.equal(policy.sourceRegistryEntry("Wikipedia").tier, "quarantine");
+  assert3.equal(policy.sourceRegistryEntry("User feedback (unverified)").tier, "reject");
+  // validateFact gate
+  assert3.equal(m.validateFact("Bitcoin live price is 100000 dollars today", "CoinGecko").status, "verified");
+  assert3.equal(m.validateFact("Prime Minister of Bangladesh incumbent X since 2026", "Wikipedia").status, "quarantined");
+  assert3.equal(m.validateFact("Dhaka is the capital city of Bangladesh", "User feedback (unverified)").ok, false);
+  // Injectable = auto-approved only (legacy verified 82 must not inject)
+  assert3.equal(policy.isInjectableKnowledge({ status: "verified", confidence: 95 }), true);
+  assert3.equal(policy.isInjectableKnowledge({ status: "verified", confidence: 82 }), false);
+  assert3.equal(policy.isInjectableKnowledge({ status: "quarantined", confidence: 95 }), false);
+  assert3.equal(policy.isInjectableKnowledge({ status: "verified", confidence: null }), false);
+  // Candidates include rejected audit rows; storable excludes them
+  const cands = m.learningCandidates([
+    { title: "PM", snippet: "Prime Minister of Bangladesh is X since 2026.", source: "Wikipedia", url: "https://en.wikipedia.org" },
+    { title: "Blog", snippet: "Some unverified claim about the prime minister here.", source: "randomblog.example", url: "https://randomblog.example" },
+  ], []);
+  assert3(cands.some((c) => c.decision === "quarantined" && c.source === "Wikipedia"));
+  assert3(cands.some((c) => c.decision === "rejected" && c.source === "randomblog.example"));
+  assert3.equal(m.learnableFacts([
+    { title: "Blog", snippet: "Some unverified claim about the prime minister here.", source: "randomblog.example", url: "https://randomblog.example" },
+  ], []).length, 0);
+  // Corroboration lifts quarantine over the gate (82 + BBC corroboration)
+  const corr = m.learnableFacts([
+    { title: "PM", snippet: "Prime Minister of Bangladesh is X since 2026.", source: "Wikipedia", url: "https://en.wikipedia.org" },
+    { title: "PM", snippet: "Prime Minister of Bangladesh is X since 2026.", source: "BBC", url: "https://bbc.com" },
+  ], []);
+  assert3.equal(corr.length, 1);
+  assert3(corr[0].confidence >= 90 && corr[0].status === "verified");
+  console.log("learning gate / registry / quarantine tests pass");
 }

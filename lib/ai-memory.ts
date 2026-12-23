@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { logLearningEvent } from "@/lib/learning-policy";
 
 /** Menova AI per-user memory / learning.
  *  Durable preferences and facts a user shares (name, city, language,
@@ -98,6 +99,14 @@ export async function saveMemories(userId: string, items: { memory: string; cate
       const excess = all.slice(MAX_MEMORIES).map((m) => m.id);
       await sb.from("ai_memories").delete().in("id", excess).eq("user_id", userId);
     }
+    // Audit private-memory learning WITHOUT the memory text: hybrid
+    // model keeps this store per-account and out of shared knowledge.
+    void logLearningEvent({
+      eventType: "private_memory", decision: "recorded", userId,
+      source: "user", status: "user",
+      reason: `${data.length} private memor${data.length === 1 ? "y" : "ies"} saved for this account only (not shared knowledge)`,
+      metadata: { count: data.length, categories: [...new Set(fresh.map((f) => f.category))] },
+    });
     return data.length;
   } catch (e) { console.error("[menova-ai] memory save failed", String(e).slice(0, 300)); return 0; }
 }

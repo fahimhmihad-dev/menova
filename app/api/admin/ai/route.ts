@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { isAdmin } from "@/lib/auth";
+import {
+  AUTO_APPROVE_CONFIDENCE, QUARANTINE_CONFIDENCE, SOURCE_REGISTRY,
+} from "@/lib/learning-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -93,9 +96,35 @@ export async function GET(req: Request) {
   // Best-effort: table/columns may not exist on old databases.
   let knowledge: {
     count: number; fresh: number; verified: number; unverified: number;
-    conflicted: number; avgConfidence: number | null; recent: unknown[];
+    quarantined: number; conflicted: number; avgConfidence: number | null; recent: unknown[];
     feedback: { up: number; down: number; corrections: number; recent: unknown[] };
-  } = { count: 0, fresh: 0, verified: 0, unverified: 0, conflicted: 0, avgConfidence: null, recent: [], feedback: { up: 0, down: 0, corrections: 0, recent: [] } };
+  } = { count: 0, fresh: 0, verified: 0, unverified: 0, quarantined: 0, conflicted: 0, avgConfidence: null, recent: [], feedback: { up: 0, down: 0, corrections: 0, recent: [] } };
+  // Learning Control Center: gate thresholds, hybrid stores
+  // (shared auto-approved vs private per-user memory), source
+  // registry credibility, learning_events audit counts, modules.
+  const learning: {
+    thresholds: { autoApprove: number; quarantine: number };
+    counts: {
+      autoApproved: number; quarantined: number; rejected: number;
+      conflicted: number; unverified: number; sharedTotal: number;
+      privateMemories: number; privateMemoryUsers: number;
+      events: number; eventsToday: number; promotions: number;
+      demotions: number; corroborations: number; feedback: number;
+    };
+    sources: { name: string; kind: string; credibility: number; tier: string; note: string; facts: number; events: number }[];
+    modules: { name: string; status: string; detail: string }[];
+    recentEvents: unknown[];
+  } = {
+    thresholds: { autoApprove: AUTO_APPROVE_CONFIDENCE, quarantine: QUARANTINE_CONFIDENCE },
+    counts: {
+      autoApproved: 0, quarantined: 0, rejected: 0, conflicted: 0,
+      unverified: 0, sharedTotal: 0, privateMemories: 0,
+      privateMemoryUsers: 0, events: 0, eventsToday: 0,
+      promotions: 0, demotions: 0, corroborations: 0, feedback: 0,
+    },
+    sources: SOURCE_REGISTRY.map((src) => ({ ...src, facts: 0, events: 0 })),
+    modules: [], recentEvents: [],
+  };
   try {
     const cols = "id,topic,fact,source,source_url,learned_at,expires_at,hit_count,confidence,status,corroboration_count,conflict_note,feedback_score,last_validated_at";
     let res = await sb.from("ai_knowledge").select(cols, { count: "exact" })
@@ -111,8 +140,9 @@ export async function GET(req: Request) {
     knowledge = {
       ...knowledge,
       count: res.count ?? kRows.length,
-      fresh: kRows.filter((r) => new Date(r.expires_at as string).getTime() > now && (!r.status || r.status === "verified")).length,
-      verified: kRows.filter((r) => !r.status || r.status === "verified").length,
+      fresh: kRows.filter((r) => new Date(r.expires_at as string).getTime() > now && r.status === "verified" && typeof r.confidence === "number" && (r.confidence as number) >= AUTO_APPROVE_CONFIDENCE).length,
+      verified: kRows.filter((r) => r.status === "verified" && typeof r.confidence === "number" && (r.confidence as number) >= AUTO_APPROVE_CONFIDENCE).length,
+      quarantined: kRows.filter((r) => r.status === "quarantined").length,
       unverified: kRows.filter((r) => r.status === "unverified").length,
       conflicted: kRows.filter((r) => r.status === "conflicted").length,
       avgConfidence: confs.length ? Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) : null,
@@ -129,10 +159,51 @@ export async function GET(req: Request) {
         recent: fb.data.slice(0, 10),
       };
     }
+    learning.counts.sharedTotal = knowledge.count;
+    learning.counts.autoApproved = knowledge.verified;
+    learning.counts.quarantined = knowledge.quarantined;
+    learning.counts.conflicted = knowledge.conflicted;
+    learning.counts.unverified = knowledge.unverified;
+    learning.counts.feedback = knowledge.feedback.up + knowledge.feedback.down;
+    for (const src of learning.sources)
+      src.facts = kRows.filter((r) => r.source === src.name).length;
+    // Private per-user memory (hybrid store): counts only, never text.
+    const mem = await sb.from("ai_memories").select("user_id", { count: "exact" }).limit(5000);
+    if (!mem.error && mem.data) {
+      learning.counts.privateMemories = mem.count ?? mem.data.length;
+      learning.counts.privateMemoryUsers = new Set(mem.data.map((r) => r.user_id)).size;
+    }
+    // learning_events audit log (best-effort on pre-migration DBs).
+    const ev = await sb.from("learning_events")
+      .select("id,event_type,decision,topic,source,confidence,status,reason,created_at", { count: "exact" })
+      .order("created_at", { ascending: false }).limit(500);
+    if (!ev.error && ev.data) {
+      learning.counts.events = ev.count ?? ev.data.length;
+      learning.counts.eventsToday = ev.data.filter((r) => dhakaDay(new Date(r.created_at)) === today).length;
+      learning.counts.rejected = ev.data.filter((r) => r.decision === "rejected").length;
+      learning.counts.promotions = ev.data.filter((r) => r.decision === "promoted").length;
+      learning.counts.demotions = ev.data.filter((r) => r.decision === "demoted").length;
+      learning.counts.corroborations = ev.data.filter((r) => r.event_type === "corroboration").length;
+      learning.recentEvents = ev.data.slice(0, 15);
+      for (const src of learning.sources)
+        src.events = ev.data.filter((r) => r.source === src.name).length;
+    }
   } catch { /* keep zeros */ }
+  learning.modules = [
+    { name: "🌐 Shared verified knowledge", status: "on", detail: `${learning.counts.autoApproved} auto-approved fact(s) at >=${AUTO_APPROVE_CONFIDENCE}% — injected for all users` },
+    { name: "🔒 Private per-user memory", status: "on", detail: `${learning.counts.privateMemories} memories across ${learning.counts.privateMemoryUsers} account(s) — never shared or promoted` },
+    { name: "🚦 Confidence gate", status: "on", detail: `>=${AUTO_APPROVE_CONFIDENCE} auto-approve · ${QUARANTINE_CONFIDENCE}-${AUTO_APPROVE_CONFIDENCE - 1} quarantine · <${QUARANTINE_CONFIDENCE} reject` },
+    { name: "🧪 Quarantine", status: "on", detail: `${learning.counts.quarantined} fact(s) held for corroboration — stored, never injected` },
+    { name: "📰 Source registry", status: "on", detail: `${SOURCE_REGISTRY.length} registered sources with credibility scores; unregistered sources are rejected` },
+    { name: "🧾 Learning events log", status: "on", detail: `${learning.counts.events} audited decision(s), ${learning.counts.eventsToday} today (${learning.counts.rejected} rejected in window)` },
+    { name: "👍👎 Feedback learning", status: "on", detail: `${learning.counts.feedback} rating(s); corrections score 30 and are rejected from shared knowledge` },
+    { name: "🛡️ Poisoning / privacy guard", status: "on", detail: "Instruction-like and private text is rejected and never stored as knowledge" },
+    { name: "🧠 Model weight training", status: "off", detail: "Off by design — learning is retrieval + memory only, weights are never trained on user/web data" },
+  ];
 
   return NextResponse.json({
     knowledge,
+    learning,
     stats: {
       todayMessages: count(todayRows, "chat"),
       todayImages: count(todayRows, "image"),

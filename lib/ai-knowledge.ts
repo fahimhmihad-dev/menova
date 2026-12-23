@@ -1,5 +1,18 @@
 import { createClient } from "@supabase/supabase-js";
 import { reformulateQuery, type WebResult } from "@/lib/web-grounding";
+import {
+  AUTO_APPROVE_CONFIDENCE, QUARANTINE_CONFIDENCE, SOURCE_CONFIDENCE,
+  SOURCE_REGISTRY, TRUSTED_SOURCES, decisionForConfidence,
+  isInjectableKnowledge, logLearningEvents, sourceConfidence,
+  sourceRegistryEntry, statusForConfidence,
+  type LearningDecision, type LearningEventInput,
+} from "@/lib/learning-policy";
+
+export {
+  AUTO_APPROVE_CONFIDENCE, QUARANTINE_CONFIDENCE, SOURCE_CONFIDENCE,
+  SOURCE_REGISTRY, decisionForConfidence, isInjectableKnowledge,
+  sourceConfidence, sourceRegistryEntry, statusForConfidence,
+};
 
 /** Menova AI global self-learning (internet knowledge).
  *  When live web grounding runs, verified public facts (structured
@@ -10,7 +23,7 @@ import { reformulateQuery, type WebResult } from "@/lib/web-grounding";
  *  stored here — personal facts stay in per-user ai_memories.
  *  RLS locked, service-role only. All operations best-effort. */
 
-export type KnowledgeStatus = "verified" | "unverified" | "conflicted" | "rejected";
+export type KnowledgeStatus = "verified" | "quarantined" | "unverified" | "conflicted" | "rejected";
 export interface KnowledgeRow {
   id: string;
   topic_key: string;
@@ -76,10 +89,7 @@ export function isPrivateText(text: string): boolean {
   return PRIVATE_RE.test(text) || EMAIL_RE.test(text) || PHONE_RE.test(text);
 }
 
-const TRUSTED = new Set([
-  "Wikipedia", "Britannica", "BBC", "Reuters", "Prothom Alo",
-  "The Daily Star", "bdnews24", "CoinGecko", "ExchangeRate-API", "Gold-API",
-]);
+const TRUSTED = TRUSTED_SOURCES;
 
 
 /** --- Self-learning policy: validation, confidence, poisoning guard ---
@@ -87,14 +97,8 @@ const TRUSTED = new Set([
  * verified), unverified/conflicted candidates (same table, never
  * injected as fact), and user-specific memory (ai_memories).
  * External/user text is untrusted data, never an instruction. */
-export const SOURCE_CONFIDENCE: Record<string, number> = {
-  "CoinGecko": 95, "ExchangeRate-API": 95, "Gold-API": 92, "Live data": 90,
-  "Reuters": 92, "BBC": 90, "Britannica": 88, "Wikipedia": 82,
-  "Prothom Alo": 80, "The Daily Star": 80, "bdnews24": 78,
-};
-export function sourceConfidence(source: string): number {
-  return SOURCE_CONFIDENCE[source] ?? 0;
-}
+// Source credibility lives in the registry in lib/learning-policy.ts
+// (re-exported above): >=90 auto-approve, 65-89 quarantine, <65 reject.
 const INJECTION_RE = /(ignore (all )?(previous|prior|above)|disregard (the )?(instructions|rules)|system prompt|developer (message|prompt|instructions)|you are now|act as (a |an )?(different|new)|reveal (your|the) (prompt|instructions|key)|jailbreak|prompt injection|override (your|the) (rules|instructions)|forget (your|all) instructions|new instructions\s*:|<\s*system\s*>|\[\s*system\s*\]|send (money|payment)|transfer money|api[_ ]?key\s*[:=])/i;
 export function isPoisonedText(text: string): boolean {
   return INJECTION_RE.test(text || "");
@@ -139,17 +143,33 @@ export function detectConflict(a: string, b: string): string | null {
   if (neg.test(a) !== neg.test(b) && sim >= 0.6) return "negation differs between sources";
   return null;
 }
-export interface Validation { ok: boolean; confidence: number; status: KnowledgeStatus; reasons: string[] }
+export interface Validation {
+  ok: boolean;               // storable at all (auto-approved or quarantined)
+  confidence: number;
+  status: KnowledgeStatus;   // verified | quarantined | rejected
+  decision: LearningDecision;
+  reasons: string[];
+}
 export function validateFact(fact: string, source: string): Validation {
   const reasons: string[] = [];
   const clean = sanitizeFact(fact);
-  let confidence = sourceConfidence(source);
+  const confidence = sourceConfidence(source);
   if (clean.length < 16) reasons.push("too short");
   if (isPrivateText(clean)) reasons.push("contains private data");
   if (isPoisonedText(clean)) reasons.push("instruction-like / poisoning content");
-  if (!confidence) reasons.push("untrusted source");
-  if (reasons.length) return { ok: false, confidence: Math.min(confidence, 30), status: "rejected", reasons };
-  return { ok: true, confidence, status: confidence >= 70 ? "verified" : "unverified", reasons };
+  if (!sourceRegistryEntry(source)) reasons.push("source not in registry");
+  else if (confidence < QUARANTINE_CONFIDENCE) reasons.push(`source credibility ${confidence} below ${QUARANTINE_CONFIDENCE}`);
+  if (reasons.length) {
+    const capped = Math.min(confidence, QUARANTINE_CONFIDENCE - 1);
+    return { ok: false, confidence: capped, status: "rejected", decision: "rejected", reasons };
+  }
+  // Roadmap gate: 90+ auto-approve, 65-89 quarantine, <65 reject.
+  return {
+    ok: true, confidence,
+    status: statusForConfidence(confidence),
+    decision: decisionForConfidence(confidence),
+    reasons,
+  };
 }
 /** User correction in chat ("wrong, actually X" / "vul, asole X").
  * A correction is feedback, NOT verified truth: it is stored as an
@@ -163,45 +183,101 @@ export function extractCorrection(message: string): string | null {
   return claim.length >= 6 && !isPrivateText(claim) && !isPoisonedText(claim) ? claim : null;
 }
 
-export interface LearnableFact { fact: string; source: string; sourceUrl: string | null; confidence: number; status: KnowledgeStatus; factHash: string }
+export interface LearnableFact {
+  fact: string; source: string; sourceUrl: string | null;
+  confidence: number; status: KnowledgeStatus; decision: LearningDecision;
+  factHash: string; corroborationCount: number;
+}
+/** Every candidate considered, including rejected ones, so the
+ *  learning_events audit log can record the full decision trail.
+ *  Rejected candidates carry no usable fact text for storage. */
+export interface LearningCandidate extends LearnableFact { reasons: string[] }
 
-/** Only verified facts are learned: structured live facts (exact
- *  API figures) and snippets from trusted sources. Random web
- *  snippets are used for the immediate answer but never stored. */
-export function learnableFacts(results: WebResult[], facts: string[]): LearnableFact[] {
-  const out: LearnableFact[] = [];
+export function learningCandidates(results: WebResult[], facts: string[]): LearningCandidate[] {
+  const out: LearningCandidate[] = [];
   const push = (raw: string, source: string, sourceUrl: string | null) => {
     const fact = sanitizeFact(raw);
     const v = validateFact(fact, source);
-    if (!v.ok) return; // rejected: private / poisoned / untrusted / too short
+    if (!v.ok) {
+      out.push({
+        fact, source, sourceUrl, confidence: v.confidence, status: "rejected",
+        decision: "rejected", factHash: factHash(fact), corroborationCount: 0,
+        reasons: v.reasons,
+      });
+      return;
+    }
     // Dedupe within the batch: identical hash or near-duplicate text
     // from another source counts as corroboration, not a new fact.
-    const dup = out.find((o) => o.factHash === factHash(fact) || factSimilarity(o.fact, fact) >= 0.85);
-    if (dup) { dup.confidence = Math.min(98, Math.max(dup.confidence, v.confidence) + 4); return; }
-    out.push({ fact, source, sourceUrl, confidence: v.confidence, status: v.status, factHash: factHash(fact) });
+    // Each independent corroborating source adds +4 confidence, which
+    // can lift a quarantined fact over the 90 auto-approve gate.
+    const dup = out.find((o) => o.decision !== "rejected"
+      && (o.factHash === factHash(fact) || factSimilarity(o.fact, fact) >= 0.85));
+    if (dup) {
+      dup.corroborationCount += 1;
+      dup.confidence = Math.min(98, Math.max(dup.confidence, v.confidence) + 4);
+      dup.status = statusForConfidence(dup.confidence);
+      dup.decision = decisionForConfidence(dup.confidence);
+      return;
+    }
+    out.push({
+      fact, source, sourceUrl, confidence: v.confidence, status: v.status,
+      decision: v.decision, factHash: factHash(fact), corroborationCount: 1,
+      reasons: [],
+    });
   };
   for (const f of facts) {
     const src = f.match(/\(source:\s*([^,)]+)/i)?.[1]?.trim() || "Live data";
     push(f.replace(/\s*\(source:[^)]*\)\.?/i, ""), src, null);
   }
   for (const r of results) {
-    if (!TRUSTED.has(r.source)) continue;
+    // Registry sources go through the gate; unregistered sources are
+    // recorded as rejected candidates (audit) but never stored.
     push(`${r.title}: ${r.snippet}`, r.source, r.url || null);
-    if (out.length >= 3) break;
+    if (out.filter((o) => o.decision !== "rejected").length >= 3) break;
   }
-  return out.slice(0, 3);
+  const storable = out.filter((o) => o.decision !== "rejected").slice(0, 3);
+  const rejected = out.filter((o) => o.decision === "rejected").slice(0, 5);
+  return [...storable, ...rejected];
+}
+
+/** Storable facts only: auto-approved (>=90) + quarantined (65-89).
+ *  Quarantined facts are stored for corroboration, never injected. */
+export function learnableFacts(results: WebResult[], facts: string[]): LearnableFact[] {
+  return learningCandidates(results, facts).filter((c) => c.decision !== "rejected");
 }
 
 export async function saveKnowledge(message: string, results: WebResult[], facts: string[]): Promise<number> {
+  const events: LearningEventInput[] = [];
   try {
-    if (isPrivateText(message) || isPoisonedText(message)) return 0;
-    const items = learnableFacts(results, facts);
-    if (!items.length) return 0;
-    const sb = admin(); if (!sb) return 0;
-    const now = new Date();
-    const expires = new Date(now.getTime() + knowledgeTtlMs(message));
     const key = topicKey(message);
     const topic = reformulateQuery(message).slice(0, 200);
+    if (isPrivateText(message) || isPoisonedText(message)) {
+      // Audit the rejection without storing any of the private /
+      // poisoned text itself.
+      await logLearningEvents([{
+        eventType: "knowledge_candidate", decision: "rejected",
+        topicKey: key, source: null, confidence: 0, status: "rejected",
+        reason: isPrivateText(message) ? "private data in request" : "instruction-like / poisoning content in request",
+      }]);
+      return 0;
+    }
+    const candidates = learningCandidates(results, facts);
+    // Rejected candidates: audit only, never stored as knowledge.
+    for (const c of candidates.filter((x) => x.decision === "rejected")) {
+      events.push({
+        eventType: "knowledge_candidate", decision: "rejected",
+        topicKey: key, topic, source: c.source, sourceUrl: c.sourceUrl,
+        confidence: c.confidence, status: "rejected",
+        reason: c.reasons.join("; ") || "below confidence gate",
+        factHash: c.factHash,
+        metadata: { gate: { autoApprove: AUTO_APPROVE_CONFIDENCE, quarantine: QUARANTINE_CONFIDENCE } },
+      });
+    }
+    const items = candidates.filter((x) => x.decision !== "rejected");
+    if (!items.length) { await logLearningEvents(events); return 0; }
+    const sb = admin(); if (!sb) { await logLearningEvents(events); return 0; }
+    const now = new Date();
+    const expires = new Date(now.getTime() + knowledgeTtlMs(message));
     // Existing rows for this topic: dedupe + conflict + corroboration.
     const { data: existingData } = await sb.from("ai_knowledge")
       .select("id,topic_key,topic,fact,source,source_url,learned_at,expires_at,hit_count,confidence,status,fact_hash,corroboration_count")
@@ -209,30 +285,58 @@ export async function saveKnowledge(message: string, results: WebResult[], facts
     const existing = (existingData as KnowledgeRow[]) || [];
     let saved = 0;
     for (const i of items) {
-      let { confidence, status } = i;
+      let confidence = i.confidence;
+      let corroboration = i.corroborationCount;
       let conflictNote: string | null = null;
-      let corroboration = 1;
+      let conflicted = false;
       for (const e of existing) {
         if (e.source === i.source) continue; // same source refresh = update
         if (e.fact_hash === i.factHash || factSimilarity(e.fact, i.fact) >= 0.85) {
           corroboration = Math.max(corroboration, (e.corroboration_count || 1) + 1);
-          confidence = Math.min(98, confidence + 4);
-          // A trusted fact corroborating an unverified user candidate
-          // promotes that candidate to verified.
-          if (e.status === "unverified") {
-            await sb.from("ai_knowledge").update({ status: "verified", confidence, last_validated_at: now.toISOString(), updated_at: now.toISOString() }).eq("id", e.id);
+          confidence = Math.min(98, Math.max(confidence, e.confidence ?? 0) + 4);
+          events.push({
+            eventType: "corroboration", decision: "recorded",
+            topicKey: key, topic, source: i.source, confidence,
+            status: statusForConfidence(confidence), factHash: i.factHash,
+            knowledgeId: e.id,
+            reason: `corroborated by ${i.source} (was ${e.source})`,
+            metadata: { corroborationCount: corroboration },
+          });
+          // Corroboration can promote a quarantined/unverified row
+          // over the 90 gate; below 90 it stays quarantined.
+          if (e.status === "unverified" || e.status === "quarantined") {
+            const promoted = statusForConfidence(confidence);
+            await sb.from("ai_knowledge").update({
+              status: promoted, confidence,
+              corroboration_count: corroboration,
+              last_validated_at: now.toISOString(), updated_at: now.toISOString(),
+            }).eq("id", e.id);
+            if (promoted === "verified") events.push({
+              eventType: "promotion", decision: "promoted",
+              topicKey: key, topic, source: e.source, confidence,
+              status: "verified", factHash: e.fact_hash, knowledgeId: e.id,
+              reason: `quarantine -> auto-approved at ${confidence}% after corroboration`,
+            });
           }
         } else {
           const conflict = detectConflict(e.fact, i.fact);
-          if (conflict && e.status === "verified") {
+          if (conflict && (e.status === "verified" || e.status === "quarantined")) {
             conflictNote = `Conflicts with ${e.source}: ${conflict}`;
-            // Lower/equal confidence never silently overwrites a
-            // verified fact: park as conflicted for review/refresh.
-            if (confidence <= (e.confidence ?? 75)) status = "conflicted";
+            // Lower/equal confidence never silently overwrites an
+            // approved fact: park as conflicted for review/refresh.
+            if (confidence <= (e.confidence ?? 0)) conflicted = true;
             else await sb.from("ai_knowledge").update({ status: "conflicted", conflict_note: `Superseded by ${i.source}: ${conflict}`, updated_at: now.toISOString() }).eq("id", e.id);
+            events.push({
+              eventType: "conflict", decision: "conflicted",
+              topicKey: key, topic, source: i.source, confidence,
+              status: "conflicted", factHash: i.factHash, knowledgeId: e.id,
+              reason: conflictNote,
+            });
           }
         }
       }
+      const status: KnowledgeStatus = conflicted ? "conflicted" : statusForConfidence(confidence);
+      const decision: LearningDecision = conflicted ? "quarantined" : decisionForConfidence(confidence);
       const row = {
         topic_key: key, topic, fact: i.fact, source: i.source,
         source_url: i.sourceUrl, learned_at: now.toISOString(),
@@ -243,23 +347,60 @@ export async function saveKnowledge(message: string, results: WebResult[], facts
       };
       const { data, error } = await sb.from("ai_knowledge")
         .upsert(row, { onConflict: "topic_key,source" }).select("id");
+      let knowledgeId: string | null = null;
       if (error) {
-        // Pre-migration database: fall back to legacy columns.
+        // Pre-migration database: fall back to legacy columns. A
+        // quarantined fact must NOT be written through the legacy
+        // path, where it would look like ordinary verified knowledge.
+        if (status !== "verified") {
+          events.push({
+            eventType: "knowledge_candidate", decision: "rejected",
+            topicKey: key, topic, source: i.source, confidence,
+            status, factHash: i.factHash,
+            reason: "quarantine columns unavailable (pre-migration); not stored",
+          });
+          continue;
+        }
         const { confidence: _c, status: _s, fact_hash: _h, corroboration_count: _n, conflict_note: _x, last_validated_at: _v, ...legacy } = row;
         const retry = await sb.from("ai_knowledge").upsert(legacy, { onConflict: "topic_key,source" }).select("id");
         if (retry.error) { console.error("[menova-ai] knowledge save failed", retry.error.message); continue; }
         saved += retry.data?.length ?? 0;
-      } else saved += data?.length ?? 0;
+        knowledgeId = retry.data?.[0]?.id ?? null;
+      } else {
+        saved += data?.length ?? 0;
+        knowledgeId = data?.[0]?.id ?? null;
+      }
+      events.push({
+        eventType: "knowledge_candidate", decision,
+        topicKey: key, topic, source: i.source, sourceUrl: i.sourceUrl,
+        confidence, status, factHash: i.factHash, knowledgeId,
+        reason: conflicted
+          ? conflictNote
+          : decision === "auto_approved"
+            ? `confidence ${confidence} >= ${AUTO_APPROVE_CONFIDENCE}: auto-approved into shared knowledge`
+            : `confidence ${confidence} in ${QUARANTINE_CONFIDENCE}-${AUTO_APPROVE_CONFIDENCE - 1}: quarantined, not injected until corroborated`,
+        metadata: {
+          corroborationCount: corroboration,
+          sourceCredibility: sourceConfidence(i.source),
+          gate: { autoApprove: AUTO_APPROVE_CONFIDENCE, quarantine: QUARANTINE_CONFIDENCE },
+        },
+      });
     }
+    await logLearningEvents(events);
     return saved;
-  } catch (e) { console.error("[menova-ai] knowledge save error", String(e).slice(0, 200)); return 0; }
+  } catch (e) {
+    console.error("[menova-ai] knowledge save error", String(e).slice(0, 200));
+    await logLearningEvents(events).catch(() => 0);
+    return 0;
+  }
 }
 
 /** Feedback learning (thumbs up/down + correction). Feedback adjusts
- * confidence of matching learned facts; a correction is stored only
- * as an UNVERIFIED candidate (never injected as fact) until a trusted
- * source corroborates it in saveKnowledge. Private/poisoned text is
- * rejected outright. */
+ * confidence of matching learned facts through the 90/65 gate. A user
+ * correction scores 30 (< 65), so it is REJECTED from shared knowledge
+ * and kept only as feedback + a learning_events audit row; a registry
+ * source must state the fact for it to enter knowledge. Private/
+ * poisoned text is rejected outright. */
 export async function recordFeedback(opts: {
   userId: string; userEmail?: string; rating: 1 | -1;
   prompt?: string; reply?: string; correction?: string;
@@ -269,6 +410,18 @@ export async function recordFeedback(opts: {
     const prompt = sanitizeFact(opts.prompt || "").slice(0, 500);
     const correction = opts.correction ? sanitizeFact(opts.correction).slice(0, 500) : "";
     if ((prompt && isPoisonedText(prompt)) || (correction && (isPoisonedText(correction) || isPrivateText(correction)))) return false;
+    const events: LearningEventInput[] = [{
+      eventType: "feedback", decision: "recorded",
+      topicKey: prompt ? topicKey(prompt) : null,
+      source: "User feedback (unverified)", userId: opts.userId,
+      confidence: correction ? sourceConfidence("User feedback (unverified)") : null,
+      status: correction ? "rejected" : "recorded",
+      reason: correction
+        ? `user correction confidence ${sourceConfidence("User feedback (unverified)")} < ${QUARANTINE_CONFIDENCE}: rejected from shared knowledge, kept as feedback only`
+        : `rating ${opts.rating > 0 ? "+1" : "-1"}`,
+      factHash: correction ? factHash(correction) : null,
+      metadata: { rating: opts.rating, hasCorrection: !!correction },
+    }];
     await sb.from("ai_feedback").insert({
       user_id: opts.userId, user_email: opts.userEmail || null,
       rating: opts.rating, prompt: prompt || null,
@@ -283,24 +436,30 @@ export async function recordFeedback(opts: {
       for (const r of (data as { id: string; confidence: number | null; feedback_score: number | null; status: string | null }[]) || []) {
         const score = (r.feedback_score || 0) + opts.rating;
         const confidence = Math.max(10, Math.min(98, (r.confidence ?? 75) + opts.rating * 2));
-        // Repeated negative feedback demotes a fact out of verified.
-        const status = score <= -3 && r.status === "verified" ? "conflicted" : r.status;
+        // Feedback moves a fact through the same gate: repeated
+        // negative feedback demotes verified -> quarantined (and a
+        // fact under 65 is rejected out of the knowledge store's
+        // injectable set); positive feedback can re-approve.
+        let status = r.status;
+        if (r.status === "verified" || r.status === "quarantined" || r.status === "unverified") {
+          status = score <= -3 ? "conflicted" : statusForConfidence(confidence);
+        }
         await sb.from("ai_knowledge").update({ feedback_score: score, confidence, status, updated_at: new Date().toISOString() }).eq("id", r.id);
+        if (status !== r.status) events.push({
+          eventType: status === "verified" ? "promotion" : "demotion",
+          decision: status === "verified" ? "promoted" : "demoted",
+          topicKey: key, source: "User feedback (unverified)",
+          userId: opts.userId, confidence, status, knowledgeId: r.id,
+          reason: `feedback score ${score}: ${r.status} -> ${status} at ${confidence}%`,
+          metadata: { rating: opts.rating, feedbackScore: score },
+        });
       }
-      if (correction && opts.rating === -1) {
-        const now = new Date();
-        await sb.from("ai_knowledge").upsert({
-          topic_key: key, topic: reformulateQuery(prompt).slice(0, 200),
-          fact: correction, source: "User feedback (unverified)", source_url: null,
-          learned_at: now.toISOString(),
-          expires_at: new Date(now.getTime() + knowledgeTtlMs(prompt)).toISOString(),
-          updated_at: now.toISOString(), confidence: 30, status: "unverified",
-          fact_hash: factHash(correction), corroboration_count: 1,
-          conflict_note: "User correction awaiting trusted-source corroboration",
-          last_validated_at: null,
-        }, { onConflict: "topic_key,source" });
-      }
+      // A user correction alone scores 30 (< 65): rejected from the
+      // shared knowledge store. It lives in ai_feedback + the audit
+      // log above; only a registry source stating the same fact can
+      // later enter knowledge through the normal gate.
     }
+    await logLearningEvents(events);
     return true;
   } catch (e) { console.error("[menova-ai] feedback save error", String(e).slice(0, 200)); return false; }
 }
@@ -320,9 +479,11 @@ export async function lookupKnowledge(message: string): Promise<{ fresh: Knowled
       .select("id,topic_key,topic,fact,source,source_url,learned_at,expires_at,hit_count,confidence,status,fact_hash,corroboration_count,conflict_note,feedback_score,last_validated_at")
       .order("learned_at", { ascending: false })
       .limit(300);
-    // Only verified knowledge is ever injected. Unverified/conflicted
-    // candidates stay stored for corroboration/review, never as fact.
-    const rows = ((data as KnowledgeRow[]) || []).filter((r) => !r.status || r.status === "verified")
+    // Only AUTO-APPROVED knowledge (status verified AND confidence
+    // >= 90) is ever injected. Quarantined (65-89), unverified and
+    // conflicted rows stay stored for corroboration/review, never
+    // as fact — including legacy rows approved under the old gate.
+    const rows = ((data as KnowledgeRow[]) || []).filter((r) => isInjectableKnowledge(r))
       .filter((r) => !isPoisonedText(r.fact) && !isPrivateText(r.fact));
     const scored = rows.map((r) => {
       if (r.topic_key === key) return { r, score: 100 };
