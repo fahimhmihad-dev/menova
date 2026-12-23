@@ -389,6 +389,7 @@ export default function MenovaAI() {
   const [librarySearch, setLibrarySearch] = useState("");
   const [editorSrc, setEditorSrc] = useState<string | null>(null);
   const [sharedMsg, setSharedMsg] = useState("");
+  const [copiedMsg, setCopiedMsg] = useState<number | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -636,6 +637,22 @@ export default function MenovaAI() {
         body: JSON.stringify({ rating, prompt: prompt.slice(0, 500), reply: msg.content.slice(0, 1000) }),
       });
     } catch { /* feedback is best-effort */ }
+  }
+
+  async function copyMessage(index: number, content: string) {
+    const text = content.replace(/^<!--menova-weather:.*-->\s*\n?/, "").trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch { /* clipboard unavailable */ }
+      ta.remove();
+    }
+    setCopiedMsg(index);
+    window.setTimeout(() => setCopiedMsg((v) => (v === index ? null : v)), 1800);
   }
 
   function deleteChat(id: string) {
@@ -1386,9 +1403,16 @@ export default function MenovaAI() {
               {messages.map((m, i) =>
                 m.role === "user" ? (
                   <div key={i} className="maiRow user">
-                    <div className="maiBubble">
-                      {m.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={m.image} alt="Attached image" className="maiBubbleImg" />}
-                      {m.content}
+                    <div className="maiUserWrap">
+                      <div className="maiBubble">
+                        {m.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={m.image} alt="Attached image" className="maiBubbleImg" />}
+                        {m.content}
+                      </div>
+                      {m.content.trim() && (
+                        <span className="maiMsgActions user">
+                          <button type="button" aria-label="Copy message" title="Copy" className={copiedMsg === i ? "copied" : ""} onClick={() => copyMessage(i, m.content)}>{copiedMsg === i ? "✓ Copied" : "⧉ Copy"}</button>
+                        </span>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1398,11 +1422,14 @@ export default function MenovaAI() {
                     <div className="maiAnswer">
                       {m.memoryUpdated && <span className="maiMemoryBadge" role="status">🧠 Memory Updated <b aria-hidden="true">✓</b></span>}
                       <Markdown text={m.content} />
-                      {!m.image && !m.video && (
+                      {m.content.trim() && (
                         <span className="maiFeedback">
+                          <button type="button" aria-label="Copy message" title="Copy" className={`maiCopyBtn${copiedMsg === i ? " copied" : ""}`} onClick={() => copyMessage(i, m.content)}>{copiedMsg === i ? "✓ Copied" : "⧉ Copy"}</button>
+                          {!m.image && !m.video && <>
                           <button type="button" aria-label="Good answer" title="Good answer — Menova AI learns from this" disabled={Boolean(m.feedback)} className={m.feedback === 1 ? "on" : ""} onClick={() => sendFeedback(i, 1)}>👍</button>
                           <button type="button" aria-label="Bad answer" title="Bad answer — then tell me the correction in chat" disabled={Boolean(m.feedback)} className={m.feedback === -1 ? "on" : ""} onClick={() => sendFeedback(i, -1)}>👎</button>
                           {m.feedback && <small>{m.feedback === 1 ? "Thanks! Noted ✓" : "Thanks — tell me the correction and I'll verify & learn ✓"}</small>}
+                          </>}
                         </span>
                       )}
                       {m.image && (

@@ -1718,3 +1718,9 @@ html[data-theme="dark"] .maiWeatherGrid{border-top-color:#2a2a2a}
 .maiGenVideo{display:block;max-width:520px;width:100%;border-radius:16px;margin-top:10px;background:#000}
 
 .maiFeedback{display:flex;align-items:center;gap:6px;margin-top:8px}.maiFeedback button{border:1px solid var(--line,#e5e7eb);background:transparent;border-radius:999px;width:32px;height:32px;cursor:pointer;font-size:14px;line-height:1;opacity:.75}.maiFeedback button:hover:not(:disabled){opacity:1}.maiFeedback button.on{opacity:1;border-color:#ea481d;background:rgba(234,72,29,.12)}.maiFeedback button:disabled{cursor:default}.maiFeedback small{color:var(--gray,#6b7280);font-size:12.5px}
+.maiUserWrap{display:flex;flex-direction:column;align-items:flex-end;max-width:78%}.maiUserWrap .maiBubble{max-width:100%}
+.maiMsgActions{display:flex;justify-content:flex-end;margin-top:5px}
+.maiMsgActions button,.maiFeedback .maiCopyBtn{border:1px solid var(--line,#e5e7eb);background:transparent;border-radius:999px;min-height:32px;padding:5px 12px;cursor:pointer;font-size:13px;line-height:1;opacity:.8;color:inherit;width:auto}
+.maiMsgActions button:hover,.maiFeedback .maiCopyBtn:hover{opacity:1}
+.maiMsgActions button.copied,.maiFeedback .maiCopyBtn.copied{opacity:1;border-color:#16a34a;color:#16a34a;background:rgba(22,163,74,.1)}
+@media(max-width:640px){.maiUserWrap{max-width:88%}.maiMsgActions button,.maiFeedback .maiCopyBtn{min-height:36px;padding:7px 13px}}
