@@ -189,6 +189,66 @@ export async function GET(req: Request) {
         src.events = ev.data.filter((r) => r.source === src.name).length;
     }
   } catch { /* keep zeros */ }
+  // Deletion audit log + vector/cache deletion confirmation.
+  // Retrieval reads ai_memories/ai_knowledge directly (no separate
+  // vector DB), so memory rows deleted + counts verified zero =
+  // search index cleared. Client cache (chats/library/IndexedDB
+  // images) is wiped on the user's device after the server signal;
+  // the audit step records that signal. Best-effort on old DBs.
+  interface DeletionStep { step: string; ok: boolean; detail: string }
+  const deletions: {
+    available: boolean;
+    counts: {
+      total: number; completed: number; failed: number; verified: number;
+      today: number; allScope: number; memoryScope: number;
+      cacheConfirmed: number; trainingExclusions: number;
+    };
+    recent: {
+      id: string; user_email: string | null; scope: string;
+      requested_via: string; status: string; verified: boolean;
+      counts_before: Record<string, number | null> | null;
+      counts_after: Record<string, number | null> | null;
+      steps: DeletionStep[] | null;
+      created_at: string; completed_at: string | null;
+      vectorIndex: string; clientCache: string;
+    }[];
+  } = {
+    available: false,
+    counts: { total: 0, completed: 0, failed: 0, verified: 0, today: 0, allScope: 0, memoryScope: 0, cacheConfirmed: 0, trainingExclusions: 0 },
+    recent: [],
+  };
+  try {
+    const del = await sb.from("deletion_audit_log")
+      .select("id,user_email,scope,requested_via,status,verified,counts_before,counts_after,steps,created_at,completed_at", { count: "exact" })
+      .order("created_at", { ascending: false }).limit(50);
+    if (!del.error && del.data) {
+      deletions.available = true;
+      deletions.counts.total = del.count ?? del.data.length;
+      deletions.counts.completed = del.data.filter((r) => r.status === "completed").length;
+      deletions.counts.failed = del.data.filter((r) => r.status !== "completed").length;
+      deletions.counts.verified = del.data.filter((r) => r.verified).length;
+      deletions.counts.today = del.data.filter((r) => dhakaDay(new Date(r.created_at)) === today).length;
+      deletions.counts.allScope = del.data.filter((r) => r.scope === "all").length;
+      deletions.counts.memoryScope = del.data.filter((r) => r.scope === "memory").length;
+      deletions.recent = del.data.map((r) => {
+        const steps = (Array.isArray(r.steps) ? r.steps : []) as DeletionStep[];
+        const stepOk = (name: string) => steps.find((s) => s.step === name)?.ok;
+        const after = (r.counts_after ?? {}) as Record<string, number | null>;
+        const zeroVerified = r.verified && Object.values(after).every((n) => n === 0);
+        const vectorIndex = zeroVerified && stepOk("personal_memory_delete")
+          ? "confirmed" : r.verified ? "partial" : "failed";
+        const clientCache = r.scope !== "all"
+          ? "not_applicable"
+          : stepOk("client_cache_clear") && r.verified ? "confirmed"
+          : stepOk("client_cache_clear") ? "partial" : "failed";
+        if (clientCache === "confirmed") deletions.counts.cacheConfirmed++;
+        return { ...r, steps, vectorIndex, clientCache };
+      });
+    }
+    const ex = await sb.from("ai_training_exclusions")
+      .select("user_id", { count: "exact", head: true });
+    if (!ex.error) deletions.counts.trainingExclusions = ex.count ?? 0;
+  } catch { /* keep unavailable */ }
   learning.modules = [
     { name: "🌐 Shared verified knowledge", status: "on", detail: `${learning.counts.autoApproved} auto-approved fact(s) at >=${AUTO_APPROVE_CONFIDENCE}% — injected for all users` },
     { name: "🔒 Private per-user memory", status: "on", detail: `${learning.counts.privateMemories} memories across ${learning.counts.privateMemoryUsers} account(s) — never shared or promoted` },
@@ -199,11 +259,13 @@ export async function GET(req: Request) {
     { name: "👍👎 Feedback learning", status: "on", detail: `${learning.counts.feedback} rating(s); corrections score 30 and are rejected from shared knowledge` },
     { name: "🛡️ Poisoning / privacy guard", status: "on", detail: "Instruction-like and private text is rejected and never stored as knowledge" },
     { name: "🧠 Model weight training", status: "off", detail: "Off by design — learning is retrieval + memory only, weights are never trained on user/web data" },
+    { name: "🗑️ Deletion audit log", status: deletions.available ? "on" : "off", detail: deletions.available ? `${deletions.counts.total} deletion(s) audited · ${deletions.counts.verified} verified · ${deletions.counts.cacheConfirmed} vector/cache confirmed · ${deletions.counts.trainingExclusions} training exclusion(s)` : "deletion_audit_log table not reachable yet" },
   ];
 
   return NextResponse.json({
     knowledge,
     learning,
+    deletions,
     stats: {
       todayMessages: count(todayRows, "chat"),
       todayImages: count(todayRows, "image"),

@@ -39,6 +39,23 @@ interface AiData {
     modules: { name: string; status: string; detail: string }[];
     recentEvents: { id: string; event_type: string; decision: string; topic: string | null; source: string | null; confidence: number | null; status: string | null; reason: string | null; created_at: string }[];
   };
+  deletions?: {
+    available: boolean;
+    counts: {
+      total: number; completed: number; failed: number; verified: number;
+      today: number; allScope: number; memoryScope: number;
+      cacheConfirmed: number; trainingExclusions: number;
+    };
+    recent: {
+      id: string; user_email: string | null; scope: string;
+      requested_via: string; status: string; verified: boolean;
+      counts_before: Record<string, number | null> | null;
+      counts_after: Record<string, number | null> | null;
+      steps: { step: string; ok: boolean; detail: string }[] | null;
+      created_at: string; completed_at: string | null;
+      vectorIndex: string; clientCache: string;
+    }[];
+  };
   knowledge?: {
     count: number; fresh: number; verified?: number; unverified?: number;
     quarantined?: number; conflicted?: number; avgConfidence?: number | null;
@@ -98,6 +115,8 @@ export default function AdminAi() {
             <div><small>✅ Auto-approved / 🧪 Quarantined</small><strong>{data.knowledge?.verified ?? 0} / {data.knowledge?.quarantined ?? 0}</strong></div>
             <div><small>🎯 Avg confidence</small><strong>{data.knowledge?.avgConfidence != null ? `${data.knowledge.avgConfidence}%` : "—"}</strong></div>
             <div><small>👍 / 👎 Feedback</small><strong>{data.knowledge?.feedback?.up ?? 0} / {data.knowledge?.feedback?.down ?? 0}</strong></div>
+            <div><small>🗑️ Deletions audited</small><strong>{data.deletions?.counts.total ?? 0}</strong></div>
+            <div><small>✅ Deletions verified</small><strong>{data.deletions?.counts.verified ?? 0}</strong></div>
           </div>
           {data.learning && (
             <>
@@ -151,6 +170,60 @@ export default function AdminAi() {
                   ))}
                 </>
               )}
+            </>
+          )}
+          {data.deletions && (
+            <>
+              <h2>🗑️ Deletion audit log</h2>
+              <p style={{ color: "var(--gray)" }}>
+                Every user-requested deletion is audited here (counts and steps only — deleted content is never stored).
+                Retrieval reads the memory/knowledge tables directly, so memory rows deleted + counts verified zero means the
+                vector/search index is cleared; the client cache (chats, library, device images) is wiped on the user&apos;s device
+                after the server signal. Success is only reported after verification.
+              </p>
+              <div className="kpis">
+                <div><small>🗑️ Total deletions</small><strong>{data.deletions.counts.total}</strong></div>
+                <div><small>✅ Completed</small><strong>{data.deletions.counts.completed}</strong></div>
+                <div><small>❌ Failed</small><strong>{data.deletions.counts.failed}</strong></div>
+                <div><small>🔍 Verified zero</small><strong>{data.deletions.counts.verified}</strong></div>
+                <div><small>📅 Deletions today</small><strong>{data.deletions.counts.today}</strong></div>
+                <div><small>🧹 Full data / 🧠 Memory only</small><strong>{data.deletions.counts.allScope} / {data.deletions.counts.memoryScope}</strong></div>
+                <div><small>💾 Vector/cache confirmed</small><strong>{data.deletions.counts.cacheConfirmed}</strong></div>
+                <div><small>🚫 Training exclusions</small><strong>{data.deletions.counts.trainingExclusions}</strong></div>
+              </div>
+              {!data.deletions.available && (
+                <p style={{ color: "#dc2626" }}>Deletion audit table is not reachable yet — run the latest supabase/schema.sql.</p>
+              )}
+              {data.deletions.available && data.deletions.recent.length === 0 && (
+                <p style={{ color: "var(--gray)" }}>No deletion requests yet. When a user deletes their Menova AI data, the audit record and its vector/cache confirmation will appear here.</p>
+              )}
+              {data.deletions.recent.map((d) => (
+                <div className="leadRow" key={d.id}>
+                  <div>
+                    <b>{d.status === "completed" ? "✅ Completed" : "❌ Failed"}</b>
+                    {" · "}{d.user_email || "Unknown user"}
+                    {" · "}{d.scope === "all" ? "🧹 Full data" : "🧠 Memory only"}
+                    {" · via "}{d.requested_via}
+                    {" · "}{fmtTime(d.created_at)}
+                    <p>
+                      {d.verified ? "🔍 Verified: counts re-queried at zero" : "⚠️ Not verified zero"}
+                      {" · "}Vector/search index: {d.vectorIndex === "confirmed" ? "✅ confirmed cleared" : d.vectorIndex === "partial" ? "⚠️ partial" : "❌ not confirmed"}
+                      {" · "}Client cache: {d.clientCache === "confirmed" ? "✅ wipe confirmed in workflow" : d.clientCache === "not_applicable" ? "— memory-only scope" : d.clientCache === "partial" ? "⚠️ signal sent, unverified" : "❌ not confirmed"}
+                    </p>
+                    <small>
+                      Before: {Object.entries(d.counts_before ?? {}).map(([t, n]) => `${t}=${n ?? "?"}`).join(", ") || "—"}
+                      {" → "}After: {Object.entries(d.counts_after ?? {}).map(([t, n]) => `${t}=${n ?? "?"}`).join(", ") || "—"}
+                      {d.completed_at ? ` · completed ${fmtTime(d.completed_at)}` : ""}
+                    </small>
+                    {d.steps && d.steps.length > 0 && (
+                      <small style={{ display: "block", marginTop: 4 }}>
+                        {d.steps.map((st) => `${st.ok ? "✅" : "❌"} ${st.step.replace(/_/g, " ")}`).join(" · ")}
+                      </small>
+                    )}
+                  </div>
+                  <strong>{d.verified ? "✅" : "❌"}</strong>
+                </div>
+              ))}
             </>
           )}
           {data.knowledge && data.knowledge.recent.length > 0 && (
