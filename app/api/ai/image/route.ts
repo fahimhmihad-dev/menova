@@ -7,6 +7,12 @@ import { enhanceImagePrompt } from "@/lib/image-prompt";
 import { planImageRequest, detectImageLanguage, qualityControlImage, isBusyPlaceholder, qcLogLine } from "@/lib/image-orchestrator";
 import { needsEnglishTranslation, translateBanglaInstruction } from "@/lib/image-intent";
 import { parseRequestedAspect } from "@/lib/image-aspect";
+import {
+  adaptPromptForProvider, classifyEditIntent, classifyFailure,
+  engineLogLine, maskCompositeApplies,
+  type EditIntent, type ImageProviderId, type ProviderAttempt,
+} from "@/lib/image-engine";
+import { compositeOutsideMask, maskPngAt, maskStats } from "@/lib/image-mask";
 
 /**
  * Bangla/Banglish image instructions are translated to English
@@ -129,9 +135,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const b = (await req.json().catch(() => ({}))) as { prompt?: string; image?: string };
+  const b = (await req.json().catch(() => ({}))) as { prompt?: string; image?: string; mask?: string; maskKind?: string };
   const prompt = (b.prompt || "").toString().trim().slice(0, 500);
   const inputImage = typeof b.image === "string" && /^data:image\/(png|jpe?g|webp);base64,/.test(b.image) && b.image.length < 6_000_000 ? b.image : "";
+  // True binary mask (white = edit, black = preserve), sent alongside
+  // the ORIGINAL image by the editor — never painted onto it.
+  const maskImage = inputImage && typeof b.mask === "string" && /^data:image\/png;base64,/.test(b.mask) && b.mask.length < 3_000_000 ? b.mask : "";
+  const maskKind = b.maskKind === "erase" || b.maskKind === "markup" || b.maskKind === "mixed" ? b.maskKind : null;
   if (!prompt) {
     return NextResponse.json(
       { error: "prompt_required", reply: "Please describe the image you want to create." },
@@ -157,8 +167,34 @@ export async function POST(req: Request) {
   // user prompt is first in the enhanced text, so trimming the tail is safe.
   const enhancedRaw = enhanceImagePrompt(englishPrompt, Boolean(inputImage), plan.intent === "reference" ? "reference" : plan.intent === "generate" ? "generate" : "edit", aspect);
   const enhanced = enhancedRaw.length <= 790 ? enhancedRaw : enhancedRaw.slice(0, 790).replace(/\s+\S*$/, "");
+  // --- Image Engine V2: edit-intent classifier + binary mask ---
+  const editIntent: EditIntent = classifyEditIntent(englishPrompt, {
+    hasInputImage: Boolean(inputImage), maskKind, hasAspect: Boolean(aspect),
+  });
+  let maskBuf: Buffer | null = null;
+  let maskCoverage: number | null = null;
+  if (maskImage) {
+    const raw = Buffer.from(maskImage.slice(maskImage.indexOf(",") + 1), "base64");
+    const stats = await maskStats(raw);
+    if (stats.valid) { maskBuf = raw; maskCoverage = stats.coverage; }
+    else console.error(`[menova-ai-image] mask rejected: ${stats.reason} coverage=${stats.coverage}`);
+  }
+  const useMask = Boolean(maskBuf) && maskCompositeApplies(editIntent.kind) && !aspect;
+  const adaptCtx = { mode: (inputImage ? "edit" : "generate") as "edit" | "generate", intent: editIntent.kind, hasMask: useMask };
+  // Structured provider attempts (latency + failure kind), admin-only.
+  // Providers run sequentially, so one in-flight attempt clock is exact.
+  const providerAttempts: ProviderAttempt[] = [];
+  let currentAttempt: { provider: ImageProviderId; model: string; startedAt: number } =
+    { provider: "pollinations", model: "flux", startedAt: Date.now() };
+  const beginAttempt = (provider: ImageProviderId, model: string) => {
+    currentAttempt = { provider, model, startedAt: Date.now() };
+  };
+  const adapt = (provider: ImageProviderId, model: string) => {
+    beginAttempt(provider, model);
+    return adaptPromptForProvider(provider, enhanced, adaptCtx);
+  };
   const pollUrl = (model: string) =>
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=${genW}&height=${genH}&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(adaptPromptForProvider("pollinations", enhanced, adaptCtx).prompt)}?width=${genW}&height=${genH}&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];
   const logFail = (provider: string, status: unknown, detail = "") => {
     // Strip base64 blobs (provider artifacts) from attempt logs:
@@ -167,7 +203,25 @@ export async function POST(req: Request) {
     // "flagged" survive, so safety detection below still works.
     const clean = detail.replace(/[A-Za-z0-9+/=_-]{40,}/g, "<b64>");
     attempts.push(`${provider}:${status}${clean ? " " + clean.slice(0, 120) : ""}`);
+    providerAttempts.push({
+      provider: currentAttempt.provider, model: currentAttempt.model,
+      operation: inputImage ? (editIntent.kind === "background-remove" ? "background-remove" : "edit") : "generate",
+      ok: false, status: String(status),
+      latencyMs: Date.now() - currentAttempt.startedAt,
+      failureKind: classifyFailure(status, clean),
+      detail: clean.slice(0, 160),
+    });
+    currentAttempt = { ...currentAttempt, startedAt: Date.now() };
     console.error(`[menova-ai-image] ${provider} failed status=${status} ${clean}`.slice(0, 400));
+  };
+  const engineLine = (composited: boolean) =>
+    engineLogLine({ intent: editIntent, maskCoverage: useMask ? maskCoverage : null, maskComposited: composited, attempts: providerAttempts });
+  const recordWin = () => {
+    providerAttempts.push({
+      provider: currentAttempt.provider, model: currentAttempt.model,
+      operation: inputImage ? (editIntent.kind === "background-remove" ? "background-remove" : "edit") : "generate",
+      ok: true, status: "200", latencyMs: Date.now() - currentAttempt.startedAt, failureKind: "ok",
+    });
   };
 
   async function success(buf: Buffer, crop: boolean): Promise<NextResponse | null> {
@@ -192,17 +246,30 @@ export async function POST(req: Request) {
           .toBuffer();
       } catch { /* keep provider image rather than fail the request */ }
     }
+    // Mask guarantee: outside the drawn mask the delivered pixels
+    // are the ORIGINAL's, whichever provider produced the edit.
+    let maskComposited = false;
+    if (useMask && maskBuf && inputImage) {
+      try {
+        const origBuf = Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64");
+        out = await compositeOutsideMask(origBuf, out, maskBuf);
+        maskComposited = true;
+      } catch { /* keep provider result rather than fail the edit */ }
+    }
+    recordWin();
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${aspect ? ` aspect:${aspect.label}->${aspect.width}x${aspect.height}` : ""}${attempts.length ? `; attempts: ${attempts.join(" | ")}` : ""}`.slice(0,900), latencyMs: Date.now() - startedAt });
-    return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, aspect: aspect ? { label: aspect.label, ratio: aspect.ratio, width: aspect.width, height: aspect.height } : null, quota });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${aspect ? ` aspect:${aspect.label}->${aspect.width}x${aspect.height}` : ""} ${engineLine(maskComposited)}`.slice(0,900), latencyMs: Date.now() - startedAt });
+    console.log(`[menova-ai-image] ${engineLine(maskComposited)}`);
+    return NextResponse.json({ image: `data:image/jpeg;base64,${out.toString("base64")}`, cropped: wasCropped, aspect: aspect ? { label: aspect.label, ratio: aspect.ratio, width: aspect.width, height: aspect.height } : null, quota, meta: { editIntent: editIntent.kind, maskApplied: maskComposited, maskCoverage: useMask ? maskCoverage : null } });
   }
 
   async function successPng(buf: Buffer): Promise<NextResponse | null> {
     const qc = await qualityControlImage(buf);
     if (!qc.ok) { logFail("qc", qc.reasons.join(","), `${qc.width}x${qc.height} ${qc.format} ${qc.bytes}B`); return null; }
+    recordWin();
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)}${attempts.length ? `; attempts: ${attempts.join(" | ")}` : ""}`.slice(0,900), latencyMs: Date.now() - startedAt });
-    return NextResponse.json({ image: `data:image/png;base64,${buf.toString("base64")}`, cropped: true, quota });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "primary", success: true, error: `${qcLogLine(plan, qc)} ${engineLine(false)}`.slice(0,900), latencyMs: Date.now() - startedAt });
+    return NextResponse.json({ image: `data:image/png;base64,${buf.toString("base64")}`, cropped: true, quota, meta: { editIntent: editIntent.kind, maskApplied: false, maskCoverage: null } });
   }
 
   try {
@@ -210,6 +277,7 @@ export async function POST(req: Request) {
     if (inputImage && /remove (the )?background|background remove|transparent background|bg remove/i.test(englishPrompt)) {
       const b64in = inputImage.slice(inputImage.indexOf(",") + 1);
       if (process.env.BRIA_API_TOKEN) {
+        beginAttempt("bria-rmbg", "remove_background");
         try {
           const res = await fetch("https://engine.prod.bria-api.com/v2/image/edit/remove_background", { method: "POST", headers: { "Content-Type": "application/json", api_token: process.env.BRIA_API_TOKEN }, body: JSON.stringify({ image: b64in, sync: true }), signal: AbortSignal.timeout(45000) });
           if (res.ok) { const d:any = await res.json().catch(()=>null); const url = d?.result?.image_url || d?.result?.url || d?.image_url;
@@ -234,11 +302,16 @@ export async function POST(req: Request) {
         const iw = meta?.width || 512, ih = meta?.height || 512;
         const scale = Math.min(1, 511 / Math.max(iw, ih));
         const resized = await sharp(inBuf).resize(Math.max(64, Math.round(iw * scale)), Math.max(64, Math.round(ih * scale))).png().toBuffer().catch(() => inBuf);
+        const resizedMask = useMask && maskBuf
+          ? await maskPngAt(maskBuf, Math.max(64, Math.round(iw * scale)), Math.max(64, Math.round(ih * scale))).catch(() => null)
+          : null;
         for (const model of ["flux-2-klein-4b", "flux-2-klein-9b"]) {
           try {
             const form = new FormData();
-            form.append("prompt", enhanced);
+            form.append("prompt", adapt("cloudflare-flux2-edit", model).prompt);
             form.append("input_image_0", new Blob([resized], { type: "image/png" }), "input.png");
+            // Binary mask alongside the original (white = edit area).
+            if (resizedMask) form.append("input_image_1", new Blob([resizedMask], { type: "image/png" }), "mask.png");
             form.append("width", String(genW)); form.append("height", String(genH));
             const res = await fetch(
               `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/${model}`,
@@ -257,10 +330,11 @@ export async function POST(req: Request) {
         }
         // Legacy SD-family img2img fallbacks (may 403/410, logged)
         for (const model of ["@cf/lykon/dreamshaper-8-lcm","@cf/stabilityai/stable-diffusion-xl-base-1.0"]) {
+          const sdAdapted = adapt("cloudflare-sd", model.split("/").pop() || model);
           try {
             const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`,
               { method:"POST", headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,"Content-Type":"application/json"},
-                body: JSON.stringify({prompt:enhanced,negative_prompt:"blurry, distorted face, deformed hands, plastic skin, watermark",image_b64:resized.toString("base64"),width:Math.round(768*Math.min(1,genW/genH)/64)*64,height:Math.round(768*Math.min(1,genH/genW)/64)*64,strength:0.55,guidance:8,num_steps:20,seed:seed()}),
+                body: JSON.stringify({prompt:sdAdapted.prompt,negative_prompt:sdAdapted.negativePrompt,image_b64:resized.toString("base64"),width:Math.round(768*Math.min(1,genW/genH)/64)*64,height:Math.round(768*Math.min(1,genH/genW)/64)*64,strength:0.55,guidance:8,num_steps:20,seed:seed()}),
                 signal: AbortSignal.timeout(50000)});
             if (res.ok) { const raw=Buffer.from(await res.arrayBuffer());
               if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
@@ -279,7 +353,9 @@ export async function POST(req: Request) {
           const ext = mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : "png";
           const form = new FormData();
           form.append("image", new Blob([Buffer.from(inputImage.slice(inputImage.indexOf(",") + 1), "base64")], { type: mime }), `input.${ext}`);
-          form.append("prompt", enhanced);
+          form.append("prompt", adapt("pollinations-edit", "kontext").prompt);
+          // OpenAI-style binary mask field (white/transparent = edit).
+          if (useMask && maskBuf) form.append("mask", new Blob([new Uint8Array(maskBuf)], { type: "image/png" }), "mask.png");
           form.append("model", "kontext");
           form.append("size", `${genW}x${genH}`);
           const res = await fetch("https://gen.pollinations.ai/v1/images/edits", {
@@ -310,10 +386,11 @@ export async function POST(req: Request) {
         try {
           const mime = inputImage.slice(5, inputImage.indexOf(";")) || "image/png";
           const imgModel = process.env.AI_IMAGE_MODEL || "gemini-2.5-flash-image";
+          const gemAdapted = adapt("gemini-image", imgModel);
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.AI_API_KEY },
-            body: JSON.stringify({ contents: [{ parts: [{ text: enhanced }, { inlineData: { mimeType: mime, data: inputImage.slice(inputImage.indexOf(",") + 1) } }] }], generationConfig: { responseModalities: ["IMAGE"], ...(aspect && ["1:1","16:9","9:16","4:3","3:4","3:2","2:3","4:5","5:4","21:9"].includes(aspect.label) ? { imageConfig: { aspectRatio: aspect.label } } : {}) } }),
+            body: JSON.stringify({ contents: [{ parts: [{ text: gemAdapted.prompt }, { inlineData: { mimeType: mime, data: inputImage.slice(inputImage.indexOf(",") + 1) } }, ...(useMask && maskBuf ? [{ inlineData: { mimeType: "image/png", data: maskBuf.toString("base64") } }] : [])] }], generationConfig: { responseModalities: ["IMAGE"], ...(aspect && ["1:1","16:9","9:16","4:3","3:4","3:2","2:3","4:5","5:4","21:9"].includes(aspect.label) ? { imageConfig: { aspectRatio: aspect.label } } : {}) } }),
             signal: AbortSignal.timeout(30000),
           });
           if (res.ok) {
@@ -329,7 +406,7 @@ export async function POST(req: Request) {
         } catch(e){ logFail("edit-fallback","exception",e instanceof Error?e.message:String(e)); }
       }
       const flagged = /flagged|safety|nsfw|content[_ -]?(filter|policy|moderation)|moderation|blocked|inappropriate|nudity|explicit/i.test(attempts.join(" | "));
-      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit ${flagged ? "flagged" : "unavailable"}; attempts: ${attempts.join(" | ")}`.slice(0,900), latencyMs: Date.now() - startedAt });
+      await logAiEvent({ userId, userEmail, kind: "error", prompt, provider: "none", success: false, error: `image edit ${flagged ? "flagged" : "unavailable"}; ${engineLine(false)}`.slice(0,900), latencyMs: Date.now() - startedAt });
       if (flagged) {
         return NextResponse.json({ error: "edit_flagged", reply: "This image was flagged by safety filter, try another image", quota: await getAiQuota() }, { status: 422 });
       }
@@ -349,7 +426,7 @@ export async function POST(req: Request) {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${process.env.NVIDIA_API_KEY}` },
             // No seed: klein endpoints reject it (422 extra_forbidden).
-            body: JSON.stringify({ prompt: enhanced, width: genW, height: genH, steps: cfg.steps, cfg_scale: cfg.cfg_scale, samples: 1 }),
+            body: JSON.stringify({ prompt: adapt("nvidia-flux", cfg.model).prompt, width: genW, height: genH, steps: cfg.steps, cfg_scale: cfg.cfg_scale, samples: 1 }),
             signal: AbortSignal.timeout(cfg.timeout),
           });
           if (res.ok) {
@@ -381,7 +458,7 @@ export async function POST(req: Request) {
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfToken}` },
-            body: JSON.stringify({ prompt: enhanced, steps: 8 }),
+            body: JSON.stringify({ prompt: adapt("cloudflare-schnell", "flux-1-schnell").prompt, steps: 8 }),
             signal: AbortSignal.timeout(45000),
           },
         );
@@ -404,6 +481,7 @@ export async function POST(req: Request) {
     //    ~1 image/45s per network and server egress IPs are shared, so a
     //    402 here is common — fall through fast instead of long retries.
     for (const model of ["flux", "", "turbo"]) {
+      beginAttempt("pollinations", model || "default");
       try {
         const res = await fetch(pollUrl(model), { signal: AbortSignal.timeout(20000) });
         if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
@@ -428,7 +506,7 @@ export async function POST(req: Request) {
         const res = await fetch("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.HF_API_KEY}` },
-          body: JSON.stringify({ inputs: enhanced, parameters: { num_inference_steps: 28, guidance_scale: 3.5, width: genW, height: genH } }),
+          body: JSON.stringify({ inputs: adapt("hf-flux", "FLUX.1-dev").prompt, parameters: { num_inference_steps: 28, guidance_scale: 3.5, width: genW, height: genH } }),
           signal: AbortSignal.timeout(45000),
         });
         if (res.ok && (res.headers.get("content-type") || "").startsWith("image/")) {
@@ -448,7 +526,7 @@ export async function POST(req: Request) {
     //    Quota is only counted by the client-confirmed success path below
     //    via a follow-up call is complex; count once here as before.
     const quota = await incrementAiUsage();
-    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "fallback", success: true, error: "server providers busy; browser fallback used", latencyMs: Date.now() - startedAt });
+    await logAiEvent({ userId, userEmail, kind: "image", prompt, provider: "fallback", success: true, error: `server providers busy; browser fallback used; ${engineLine(false)}`.slice(0,900), latencyMs: Date.now() - startedAt });
     return NextResponse.json({
       image: pollUrl("flux"),
       fallbackUrls: [pollUrl("flux"), pollUrl(""), pollUrl("turbo")],

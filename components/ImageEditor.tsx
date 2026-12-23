@@ -6,12 +6,15 @@ import { outpaintInstruction } from "@/lib/image-resize";
 /** Full-screen editor for a generated image (ChatGPT-style):
  *  Markup brush, Comment pins, Remove BG, Erase mask, Resize,
  *  and a "Describe edits" box that sends image + instruction to the
- *  edit API. Markup/erase strokes are composited onto the image so
- *  the model can see exactly what to change. */
+ *  edit API. Image Engine V2: markup/erase strokes become a TRUE
+ *  BINARY MASK (white = edit, black = preserve) sent alongside the
+ *  untouched original — strokes are never painted onto the photo,
+ *  so the model never sees red/orange paint to reproduce. */
 
 type Tool = "markup" | "comment" | "erase" | "resize" | null;
 interface Pin { id: number; x: number; y: number; text: string }
-interface Stroke { tool: "markup" | "erase"; points: { x: number; y: number }[] }
+interface Stroke { tool: "markup" | "erase"; points: { x: number; y: number }[]; brush: number }
+export type MaskKind = "erase" | "markup" | "mixed";
 
 const ASPECTS: { label: string; ratio: number | null }[] = [
   { label: "Original", ratio: null },
@@ -39,10 +42,10 @@ export default function ImageEditor({
 }: {
   src: string;
   onClose: () => void;
-  /** instruction + image (markup/mask composited when drawn).
+  /** instruction + ORIGINAL image + optional binary mask PNG.
    *  Resize also goes through here: AI outpaint to the exact size,
    *  scene filling the frame — no blurred border/letterbox. */
-  onEdit: (instruction: string, image: string) => void;
+  onEdit: (instruction: string, image: string, mask?: string, maskKind?: MaskKind) => void;
 }) {
   const [tool, setTool] = useState<Tool>(null);
   const [instruction, setInstruction] = useState("");
@@ -79,7 +82,7 @@ export default function ImageEditor({
       ctx.lineJoin = "round";
       for (const s of strokes) {
         ctx.strokeStyle = s.tool === "erase" ? "rgba(220,38,38,.55)" : "rgba(234,72,29,.9)";
-        ctx.lineWidth = brush;
+        ctx.lineWidth = s.brush;
         ctx.beginPath();
         s.points.forEach((p, i) => {
           const x = p.x * canvas.width;
@@ -92,7 +95,7 @@ export default function ImageEditor({
     draw();
     window.addEventListener("resize", draw);
     return () => window.removeEventListener("resize", draw);
-  }, [strokes, brush]);
+  }, [strokes]);
 
   function relPoint(e: React.PointerEvent): { x: number; y: number } | null {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -113,7 +116,7 @@ export default function ImageEditor({
     }
     if (tool === "markup" || tool === "erase") {
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
-      const stroke: Stroke = { tool, points: [p] };
+      const stroke: Stroke = { tool, points: [p], brush };
       drawingRef.current = stroke;
       setStrokes((prev) => [...prev, stroke]);
     }
@@ -127,23 +130,34 @@ export default function ImageEditor({
   }
   function onPointerUp() { drawingRef.current = null; }
 
-  /** Composite markup (orange) / erase mask (red) onto the image. */
-  async function compose(): Promise<string> {
-    if (strokes.length === 0) return src;
+  /** True binary mask PNG at the image's own aspect: black =
+   *  preserve, white = edit here. Strokes are dilated slightly so
+   *  the whole marked object edge is inside the edit area. */
+  async function buildMask(): Promise<{ mask: string; kind: MaskKind } | null> {
+    if (strokes.length === 0) return null;
     const img = await loadImage(src);
     const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const ctx = canvas.getContext("2d");
-    if (!ctx) return src;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    if (!ctx) return null;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     const stageW = stageRef.current?.getBoundingClientRect().width || canvas.width;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
+    ctx.strokeStyle = "#fff";
+    ctx.fillStyle = "#fff";
     for (const s of strokes) {
-      ctx.strokeStyle = s.tool === "erase" ? "rgba(220,38,38,.55)" : "rgba(234,72,29,.9)";
-      ctx.lineWidth = Math.max(4, (brush / stageW) * canvas.width);
+      const w = Math.max(6, (s.brush / stageW) * canvas.width * 1.35);
+      ctx.lineWidth = w;
+      if (s.points.length === 1) {
+        ctx.beginPath();
+        ctx.arc(s.points[0].x * canvas.width, s.points[0].y * canvas.height, w / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
       ctx.beginPath();
       s.points.forEach((p, i) => {
         const x = p.x * canvas.width;
@@ -152,7 +166,9 @@ export default function ImageEditor({
       });
       ctx.stroke();
     }
-    return canvas.toDataURL("image/jpeg", 0.9);
+    const kinds = new Set(strokes.map((s) => s.tool));
+    const kind: MaskKind = kinds.size > 1 ? "mixed" : strokes[0].tool;
+    return { mask: canvas.toDataURL("image/png"), kind };
   }
 
   async function submit(instructionOverride?: string) {
@@ -168,17 +184,18 @@ export default function ImageEditor({
     const parts: string[] = [];
     if (typed) parts.push(typed);
     if (strokes.some((s) => s.tool === "erase"))
-      parts.push("Remove/erase everything covered by the red marked areas and fill naturally.");
+      parts.push("Remove/erase everything inside the masked area and fill it naturally to match the surroundings.");
     if (strokes.some((s) => s.tool === "markup"))
-      parts.push("Apply the edit to the orange marked area.");
+      parts.push("Apply the edit only inside the masked area.");
     pins.forEach((pin, i) =>
       parts.push(`Comment ${i + 1} at position (${Math.round(pin.x * 100)}%, ${Math.round(pin.y * 100)}%): ${pin.text}`),
     );
     if (parts.length === 0) { setNotice("Describe the edit, draw on the image, or add a comment first."); return; }
     setBusyLocal(true);
     try {
-      const image = await compose();
-      onEdit(parts.join(" "), image);
+      const built = await buildMask();
+      // Original travels untouched; mask rides alongside it.
+      onEdit(parts.join(" "), src, built?.mask, built?.kind);
     } catch {
       onEdit(parts.join(" "), src);
     } finally {

@@ -18,7 +18,11 @@ import { deleteAllChatImages, loadChatImages, pruneChatImages, saveChatImages } 
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
 interface MsgSource { title: string; source: string; url: string | null; publishedAt: string | null; retrievedAt: string }
-interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean; feedback?: 1 | -1; sources?: MsgSource[] }
+interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean; feedback?: 1 | -1; sources?: MsgSource[];
+  /** Image Engine V2 version history: an edited result keeps its
+   *  untouched original (IndexedDB via originalImageId) so the user
+   *  can flip Before/After and re-edit from either version. */
+  originalImage?: string; originalImageId?: string; imageVersion?: number; editInstruction?: string }
 const fmtSourceDate = (iso: string | null) => iso
   ? new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", year: "numeric" })
   : null;
@@ -391,7 +395,8 @@ export default function MenovaAI() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
-  const [editorSrc, setEditorSrc] = useState<string | null>(null);
+  const [editorSrc, setEditorSrc] = useState<{ src: string; version: number } | null>(null);
+  const [showBefore, setShowBefore] = useState<Record<string, boolean>>({});
   const [sharedMsg, setSharedMsg] = useState("");
   const [copiedMsg, setCopiedMsg] = useState<number | null>(null);
   const [now, setNow] = useState<Date | null>(null);
@@ -504,7 +509,7 @@ export default function MenovaAI() {
     // records hold only imageId references). Guarded by uid so a
     // late-resolving load can never paint another account's images.
     const imageIds = loadedChats.flatMap((c) =>
-      c.messages.map((m) => m.imageId).filter((id): id is string => Boolean(id)),
+      c.messages.flatMap((m) => [m.imageId, m.originalImageId]).filter((id): id is string => Boolean(id)),
     );
     if (imageIds.length > 0) {
       loadChatImages(uid, imageIds).then((found) => {
@@ -514,11 +519,12 @@ export default function MenovaAI() {
         setChats((prev) =>
           prev.map((c) => ({
             ...c,
-            messages: c.messages.map((m) =>
-              m.imageId && !m.image && found.has(m.imageId)
-                ? { ...m, image: found.get(m.imageId) }
-                : m,
-            ),
+            messages: c.messages.map((m) => ({
+              ...m,
+              ...(m.imageId && !m.image && found.has(m.imageId) ? { image: found.get(m.imageId) } : {}),
+              ...(m.originalImageId && !m.originalImage && found.has(m.originalImageId)
+                ? { originalImage: found.get(m.originalImageId) } : {}),
+            })),
           })),
         );
       }).catch(() => { /* images stay as text-only history */ });
@@ -556,23 +562,25 @@ export default function MenovaAI() {
     // (compressed, per-account); localStorage keeps only the id.
     const withIds = next.map((c) => ({
       ...c,
-      messages: c.messages.map((m) =>
-        m.image && !m.imageId
-          ? { ...m, imageId: `img${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}` }
-          : m,
-      ),
+      messages: c.messages.map((m) => ({
+        ...m,
+        ...(m.image && !m.imageId
+          ? { imageId: `img${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}` } : {}),
+        ...(m.originalImage && !m.originalImageId
+          ? { originalImageId: `img${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}` } : {}),
+      })),
     }));
     // Only update the visible list if this user still owns the view
     // (an in-flight reply must not reappear after logout/switch).
     if (userIdRef.current === uid && chatsOwnerRef.current === uid) setChats(withIds);
     const kept = withIds.slice(0, 50);
     try {
-      const slim = kept.map((c) => ({ ...c, messages: c.messages.map(({ image: _img, video: _vid, ...m }) => m) }));
+      const slim = kept.map((c) => ({ ...c, messages: c.messages.map(({ image: _img, originalImage: _orig, video: _vid, ...m }) => m) }));
       localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
     } catch {
       // Quota: keep fewer chats rather than losing the newest history.
       try {
-        const slim = kept.slice(0, 20).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, video: _vid, ...m }) => m) }));
+        const slim = kept.slice(0, 20).map((c) => ({ ...c, messages: c.messages.map(({ image: _img, originalImage: _orig, video: _vid, ...m }) => m) }));
         localStorage.setItem(storeKeyFor(uid), JSON.stringify(slim));
       } catch { /* ignore */ }
     }
@@ -582,11 +590,13 @@ export default function MenovaAI() {
     const referenced = new Set<string>();
     for (const c of kept) {
       for (const m of c.messages) {
-        if (!m.imageId) continue;
-        referenced.add(m.imageId);
-        if (m.image && !savedImageIdsRef.current.has(m.imageId)) {
-          savedImageIdsRef.current.add(m.imageId);
-          toSave.push({ id: m.imageId, src: m.image });
+        for (const [id, src] of [[m.imageId, m.image], [m.originalImageId, m.originalImage]] as const) {
+          if (!id) continue;
+          referenced.add(id);
+          if (src && !savedImageIdsRef.current.has(id)) {
+            savedImageIdsRef.current.add(id);
+            toSave.push({ id, src });
+          }
         }
       }
     }
@@ -926,7 +936,8 @@ export default function MenovaAI() {
     } catch { /* cancelled */ }
   }
 
-  async function generateImage(prompt: string, editImage?: string, displayText?: string) {
+  async function generateImage(prompt: string, editImage?: string, displayText?: string,
+    opts?: { mask?: string; maskKind?: "erase" | "markup" | "mixed"; sourceVersion?: number }) {
     const userMsg: Msg = { role: "user", content: editImage ? `🎨 Edit image: ${displayText ?? prompt}` : `🎨 Create an image: ${displayText ?? prompt}`, ...(editImage ? { image: editImage } : {}) };
     let chatId = activeId;
     let baseChats = visibleChats;
@@ -951,15 +962,23 @@ export default function MenovaAI() {
       const res = await fetch("/api/ai/image", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
-        body: JSON.stringify({ prompt, ...(editImage ? { image: editImage } : {}) }),
+        body: JSON.stringify({ prompt, ...(editImage ? { image: editImage } : {}),
+          ...(opts?.mask ? { mask: opts.mask, maskKind: opts.maskKind } : {}) }),
       });
-      const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; aspect?: { label: string; ratio: number; width: number; height: number } | null; reply?: string; quota?: Quota; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { image?: string; fallbackUrls?: string[]; cropped?: boolean; aspect?: { label: string; ratio: number; width: number; height: number } | null; reply?: string; quota?: Quota; error?: string; meta?: { editIntent?: string; maskApplied?: boolean } };
+      const versioned = (image: string): Msg => ({
+        role: "assistant",
+        content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨",
+        image,
+        imageVersion: editImage ? (opts?.sourceVersion ?? 1) + 1 : 1,
+        ...(editImage ? { originalImage: editImage, editInstruction: displayText ?? prompt } : {}),
+      });
       if (data.quota) setQuota(data.quota);
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false); setLoading(null); setUser(null); persist(visibleChats); setActiveId(activeId); openAuth("login"); return;
       }
       if (data.image && data.cropped) {
-        assistant = { role: "assistant", content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨", image: data.image };
+        assistant = versioned(data.image);
       } else if (data.image) {
         // Direct-URL fallback: validate each URL actually loads (upstream
         // free limit returns an error body, not an image), waiting between
@@ -975,7 +994,7 @@ export default function MenovaAI() {
         if (cleanImage && data.aspect?.ratio) {
           try { cleanImage = (await fitImageAspectClient(cleanImage, data.aspect.ratio, Math.max(data.aspect.width, data.aspect.height))).image; } catch { /* keep cropped image */ }
         }
-        if (cleanImage) assistant = { role: "assistant", content: editImage ? "Here is your edited image 🎨" : "Here is your image 🎨", image: cleanImage };
+        if (cleanImage) assistant = versioned(cleanImage);
         else if (data.reply) assistant = { role: "assistant", content: data.reply };
       } else if (data.reply) {
         assistant = { role: "assistant", content: data.reply };
@@ -1053,7 +1072,7 @@ export default function MenovaAI() {
     // torn"); only questions/writing tasks stay in text chat.
     const editIntent = att?.kind === "image" && isAttachedImageEditRequest(typed);
     const historyMsgs = (visibleChats.find((c) => c.id === activeId)?.messages || [])
-      .map(({ image: _img, imageId: _iid, video: _vid, ...m }) => m);
+      .map(({ image: _img, imageId: _iid, originalImage: _oimg, originalImageId: _oiid, imageVersion: _iv, editInstruction: _ei, video: _vid, ...m }) => m);
     // Pure aspect/size request ("16:9", "resize to 9:16",
     // "ছবিটা 16:9 করো") on an attached image — or the last image in
     // this chat — goes to the AI edit engine as an outpaint to the
@@ -1137,7 +1156,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = visibleChats.find((c) => c.id === chatId);
-      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, memoryUpdated: _mu, feedback: _fb, sources: _src, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
+      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, originalImage: _oimg, originalImageId: _oiid, imageVersion: _iv, editInstruction: _ei, video: _vid, memoryUpdated: _mu, feedback: _fb, sources: _src, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
       baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
@@ -1472,23 +1491,38 @@ export default function MenovaAI() {
                           </>}
                         </span>
                       )}
-                      {m.image && (
+                      {m.image && (() => {
+                        const beforeKey = `${activeId ?? "chat"}:${i}`;
+                        const showingBefore = Boolean(m.originalImage && showBefore[beforeKey]);
+                        const shownSrc = showingBefore ? m.originalImage! : m.image;
+                        const shownVersion = showingBefore ? Math.max(1, (m.imageVersion ?? 2) - 1) : (m.imageVersion ?? 1);
+                        return (
                         <>
                           <div className="maiGenWrap">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={m.image} alt="Image created by Menova AI" className="maiGenImg" />
-                            <button type="button" className="maiGenEdit" onClick={() => { if (!busy) setEditorSrc(m.image!); }}>
+                            <img src={shownSrc} alt={showingBefore ? "Original image before edit" : "Image created by Menova AI"} className="maiGenImg" />
+                            <span className="maiGenVersion" title={m.editInstruction ? `Edit: ${m.editInstruction}` : undefined}>
+                              {showingBefore ? "Before" : m.originalImage ? "After" : ""}{m.originalImage ? " · " : ""}v{shownVersion}
+                            </span>
+                            <button type="button" className="maiGenEdit" onClick={() => { if (!busy) setEditorSrc({ src: shownSrc, version: shownVersion }); }}>
                               ✏️ Edit
                             </button>
                             <span className="maiGenActions">
-                              <a href={m.image} download="menova-ai-image.jpg" title="Download" aria-label="Download image">⬇</a>
+                              <a href={shownSrc} download="menova-ai-image.jpg" title="Download" aria-label="Download image">⬇</a>
                               <button type="button" title="Share" aria-label="Share image" onClick={shareImage}>↗</button>
                             </span>
                           </div>
+                          {m.originalImage && (
+                            <button type="button" className="maiBeforeAfter" aria-pressed={showingBefore}
+                              onClick={() => setShowBefore((prev) => ({ ...prev, [beforeKey]: !prev[beforeKey] }))}>
+                              {showingBefore ? "Show after (edited)" : "Show before (original)"}
+                            </button>
+                          )}
                           <a className="maiDownload" href={m.image} download="menova-ai-image.jpg">⬇ Download image</a>
                           {sharedMsg && <span className="maiSharedMsg" role="status">{sharedMsg}</span>}
                         </>
-                      )}
+                        );
+                      })()}
                       {m.video && (
                         <>
                           <video src={m.video} controls playsInline className="maiGenVideo" />
@@ -1652,13 +1686,14 @@ export default function MenovaAI() {
     
       {editorSrc && user && (
         <ImageEditor
-          src={editorSrc}
+          src={editorSrc.src}
           onClose={() => setEditorSrc(null)}
-          onEdit={(instruction, image) => {
+          onEdit={(instruction, image, mask, maskKind) => {
+            const sourceVersion = editorSrc.version;
             setEditorSrc(null);
             const req = parseResizeRequest(instruction);
-            if (req) void generateImage(outpaintInstruction(req, instruction), image, instruction);
-            else void generateImage(instruction, image);
+            if (req) void generateImage(outpaintInstruction(req, instruction), image, instruction, { sourceVersion });
+            else void generateImage(instruction, image, undefined, { mask, maskKind, sourceVersion });
           }}
         />
       )}

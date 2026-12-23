@@ -1731,3 +1731,8 @@ html[data-theme="dark"] .maiWeatherGrid{border-top-color:#2a2a2a}
 .maiSource a:hover{text-decoration:underline}
 .maiSource small{color:var(--gray,#6b7280)}
 html[data-theme="dark"] .maiSource a{color:#7cc4ea}
+
+/* Image Engine V2 — version badge + before/after */
+.maiGenVersion{position:absolute;left:12px;top:12px;background:rgba(13,13,13,.72);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:4px 11px;backdrop-filter:blur(4px)}
+.maiBeforeAfter{display:inline-block;margin:10px 14px 0 0;font-size:13.5px;font-weight:700;color:var(--brand-blue);background:none;border:0;cursor:pointer;padding:0}
+.maiBeforeAfter:hover{text-decoration:underline}
