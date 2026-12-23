@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
+import { logSecurityEvent } from "@/lib/security-events";
 import { runDeletion, deletionReply, type DeletionScope } from "@/lib/ai-deletion";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,10 @@ export async function POST(req: Request) {
       if (!error && data?.user?.id) { userId = data.user.id; userEmail = data.user.email || ""; }
     } catch { /* unauthenticated */ }
   }
-  if (!userId) return NextResponse.json({ error: "login_required", ok: false }, { status: 401 });
+  if (!userId) {
+    void logSecurityEvent({ eventType: "auth_failure", severity: "high", route: "/api/ai/delete-data", reason: "deletion attempted without valid login" });
+    return NextResponse.json({ error: "login_required", ok: false }, { status: 401 });
+  }
   const b = (await req.json().catch(() => ({}))) as { scope?: string; confirm?: boolean };
   if (b.confirm !== true) {
     return NextResponse.json({ error: "confirmation_required", ok: false }, { status: 400 });

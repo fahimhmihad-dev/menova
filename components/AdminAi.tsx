@@ -56,10 +56,23 @@ interface AiData {
       vectorIndex: string; clientCache: string;
     }[];
   };
+  benchmark?: {
+    available: boolean; runs: number;
+    latest: {
+      id: string; passed: number; total: number; score: number;
+      duration_ms: number | null; created_at: string;
+      results: { id: string; name: string; pass: boolean; evidence: string; durationMs: number }[];
+    } | null;
+  };
+  security?: {
+    available: boolean;
+    counts: { total: number; today: number; high: number; medium: number; low: number; byType: Record<string, number> };
+    recent: { id: string; event_type: string; severity: string; user_email: string | null; route: string | null; reason: string | null; created_at: string }[];
+  };
   knowledge?: {
     count: number; fresh: number; verified?: number; unverified?: number;
     quarantined?: number; conflicted?: number; avgConfidence?: number | null;
-    recent: { id: string; topic: string; fact: string; source: string; learned_at: string; expires_at: string; hit_count: number; confidence?: number | null; status?: string | null; corroboration_count?: number | null; conflict_note?: string | null; feedback_score?: number | null }[];
+    recent: { id: string; topic: string; fact: string; source: string; source_url?: string | null; source_title?: string | null; source_published_at?: string | null; retrieved_at?: string | null; corroborating_sources?: { source: string; title: string; url: string | null; publishedAt: string | null; retrievedAt: string; confidence: number }[] | null; learned_at: string; expires_at: string; hit_count: number; confidence?: number | null; status?: string | null; corroboration_count?: number | null; conflict_note?: string | null; feedback_score?: number | null }[];
     feedback?: { up: number; down: number; corrections: number; recent: { id: string; user_email: string | null; rating: number; prompt: string | null; correction: string | null; status: string; created_at: string }[] };
   };
 }
@@ -74,6 +87,21 @@ export default function AdminAi() {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
   const [busy, setBusy] = useState(false);
+  const [benchBusy, setBenchBusy] = useState(false);
+  const [benchMsg, setBenchMsg] = useState("");
+  const runBenchmark = async () => {
+    setBenchBusy(true); setBenchMsg("");
+    try {
+      const res = await fetch("/api/admin/ai/benchmark", { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) setBenchMsg(d.error || "Benchmark failed to run.");
+      else {
+        setBenchMsg(`Benchmark finished: ${d.benchmark.passed}/${d.benchmark.total} passed (score ${d.benchmark.score})${d.benchmark.stored ? " — saved" : " — NOT saved (table missing?)"}.`);
+        await load(q, kind);
+      }
+    } catch { setBenchMsg("Benchmark failed to run."); }
+    finally { setBenchBusy(false); }
+  };
 
   const load = useCallback(async (search: string, k: string) => {
     setBusy(true); setErr("");
@@ -117,6 +145,8 @@ export default function AdminAi() {
             <div><small>👍 / 👎 Feedback</small><strong>{data.knowledge?.feedback?.up ?? 0} / {data.knowledge?.feedback?.down ?? 0}</strong></div>
             <div><small>🗑️ Deletions audited</small><strong>{data.deletions?.counts.total ?? 0}</strong></div>
             <div><small>✅ Deletions verified</small><strong>{data.deletions?.counts.verified ?? 0}</strong></div>
+            <div><small>🧪 Benchmark score</small><strong>{data.benchmark?.latest ? `${data.benchmark.latest.score}/100` : "—"}</strong></div>
+            <div><small>🛡️ Security events</small><strong>{data.security?.counts.total ?? 0}</strong></div>
           </div>
           {data.learning && (
             <>
@@ -239,6 +269,25 @@ export default function AdminAi() {
                     <b>{k.topic}</b> · {k.source} · learned {fmtTime(k.learned_at)}
                     {new Date(k.expires_at).getTime() <= Date.now() ? " · stale (will refresh)" : ""}
                     <p>{k.fact}</p>
+                    <small style={{ display: "block" }}>
+                      🔎 Source: {k.source_url
+                        ? <a href={k.source_url} target="_blank" rel="noreferrer">{k.source_title || k.source_url}</a>
+                        : (k.source_title || k.source)}
+                      {k.source_published_at ? ` · published ${fmtTime(k.source_published_at)}` : " · published date not exposed"}
+                      {k.retrieved_at ? ` · retrieved ${fmtTime(k.retrieved_at)}` : ""}
+                    </small>
+                    {k.corroborating_sources && k.corroborating_sources.length > 1 && (
+                      <small style={{ display: "block" }}>
+                        🤝 Corroborated by {k.corroborating_sources.length} independent sources:{" "}
+                        {k.corroborating_sources.map((c, ci) => (
+                          <span key={ci}>
+                            {ci > 0 ? " · " : ""}
+                            {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.source}</a> : c.source}
+                            {` (${c.confidence}%${c.publishedAt ? `, ${fmtTime(c.publishedAt)}` : ""})`}
+                          </span>
+                        ))}
+                      </small>
+                    )}
                     <small>
                       {k.status === "quarantined" ? "🧪 Quarantined (not used until corroborated to ≥90%)" : k.status === "unverified" ? "⚠️ Unverified (not used in answers)" : k.status === "conflicted" ? "⚔️ Conflicted (not used until refreshed)" : "✅ Auto-approved"}
                       {" · 🎯 "}{k.confidence ?? 75}% confidence
@@ -248,6 +297,81 @@ export default function AdminAi() {
                       {k.conflict_note ? <><br />{k.conflict_note}</> : null}
                     </small>
                   </div>
+                </div>
+              ))}
+            </>
+          )}
+          <h2>🧪 Automated benchmark</h2>
+          <p style={{ color: "var(--gray)" }}>
+            Real code-path tests with synthetic accounts: memory recall, cross-account isolation, prompt-injection guard,
+            multi-source corroboration + source metadata, deletion workflow, and reply latency. Pass/fail with evidence;
+            every run is stored.
+          </p>
+          <button className="btn btnOutline" style={{ width: "auto" }} disabled={benchBusy} onClick={runBenchmark}>
+            {benchBusy ? <BrandSpinner /> : "▶ Run benchmark"}
+          </button>
+          {benchMsg && <p>{benchMsg}</p>}
+          {!data.benchmark?.available && (
+            <p style={{ color: "#dc2626" }}>Benchmark table is not reachable yet — run the latest supabase/schema.sql.</p>
+          )}
+          {data.benchmark?.available && !data.benchmark.latest && (
+            <p style={{ color: "var(--gray)" }}>No benchmark run yet. Press Run benchmark — results with evidence will appear here.</p>
+          )}
+          {data.benchmark?.latest && (
+            <>
+              <div className="kpis">
+                <div><small>🏆 Score</small><strong>{data.benchmark.latest.score}/100</strong></div>
+                <div><small>✅ Passed</small><strong>{data.benchmark.latest.passed}/{data.benchmark.latest.total}</strong></div>
+                <div><small>🕐 Last run</small><strong>{fmtTime(data.benchmark.latest.created_at)}</strong></div>
+                <div><small>⏱️ Duration</small><strong>{data.benchmark.latest.duration_ms != null ? `${(data.benchmark.latest.duration_ms / 1000).toFixed(1)}s` : "—"}</strong></div>
+                <div><small>🧾 Stored runs</small><strong>{data.benchmark.runs}</strong></div>
+              </div>
+              {data.benchmark.latest.results.map((t) => (
+                <div className="leadRow" key={t.id}>
+                  <div>
+                    <b>{t.pass ? "✅ PASS" : "❌ FAIL"} · {t.name}</b> · {(t.durationMs / 1000).toFixed(1)}s
+                    <p><small>{t.evidence}</small></p>
+                  </div>
+                  <strong>{t.pass ? "✅" : "❌"}</strong>
+                </div>
+              ))}
+            </>
+          )}
+          <h2>🛡️ Security event log</h2>
+          <p style={{ color: "var(--gray)" }}>
+            Auth failures, prompt-injection / poisoning attempts, private-data rejection, rate limits, deletions and
+            admin-access denials. Reasons and hashes only — attempted text is never stored.
+          </p>
+          {!data.security?.available && (
+            <p style={{ color: "#dc2626" }}>Security event table is not reachable yet — run the latest supabase/schema.sql.</p>
+          )}
+          {data.security?.available && (
+            <>
+              <div className="kpis">
+                <div><small>🛡️ Total events</small><strong>{data.security.counts.total}</strong></div>
+                <div><small>📅 Today</small><strong>{data.security.counts.today}</strong></div>
+                <div><small>🔴 High</small><strong>{data.security.counts.high}</strong></div>
+                <div><small>🟠 Medium</small><strong>{data.security.counts.medium}</strong></div>
+                <div><small>🟢 Low</small><strong>{data.security.counts.low}</strong></div>
+              </div>
+              {Object.keys(data.security.counts.byType).length > 0 && (
+                <p style={{ color: "var(--gray)" }}>
+                  {Object.entries(data.security.counts.byType).sort((a, b) => b[1] - a[1])
+                    .map(([t, n]) => `${t.replace(/_/g, " ")}: ${n}`).join(" · ")}
+                </p>
+              )}
+              {data.security.recent.length === 0 && (
+                <p style={{ color: "var(--gray)" }}>No security events yet.</p>
+              )}
+              {data.security.recent.map((e) => (
+                <div className="leadRow" key={e.id}>
+                  <div>
+                    <b>{e.severity === "high" ? "🔴" : e.severity === "medium" ? "🟠" : "🟢"} {e.event_type.replace(/_/g, " ")}</b>
+                    {" · "}{e.user_email || "anonymous"}
+                    {e.route ? ` · ${e.route}` : ""} · {fmtTime(e.created_at)}
+                    {e.reason && <p><small>{e.reason}</small></p>}
+                  </div>
+                  <strong>{e.severity}</strong>
                 </div>
               ))}
             </>

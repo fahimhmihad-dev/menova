@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { getAiQuota, incrementAiUsage } from "@/lib/ai-usage";
 import { getSupabase } from "@/lib/supabase";
-import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday } from "@/lib/web-grounding";
+import { needsWebGrounding, searchWeb, liveFacts, groundingContext, cleanGroundedReply, dhakaToday, researchSources, type ResearchSource } from "@/lib/web-grounding";
 import { logAiEvent } from "@/lib/ai-events";
 import { isWeatherQuestion, weatherReply } from "@/lib/weather";
 import { getMemories, memoryPromptBlock, saveMemories, forgetMemories, mayContainMemory, memoryCommand, extractDeterministicMemories, isBanglaText, isBanglishText } from "@/lib/ai-memory";
-import { lookupKnowledge, saveKnowledge, knowledgePromptBlock, extractCorrection, recordFeedback } from "@/lib/ai-knowledge";
+import { lookupKnowledge, saveKnowledge, knowledgePromptBlock, knowledgeSources, extractCorrection, recordFeedback, isPoisonedText } from "@/lib/ai-knowledge";
+import { logSecurityEvent, securityHash } from "@/lib/security-events";
 import { detectDeleteRequest, runDeletion, deletionReply } from "@/lib/ai-deletion";
 
 export const dynamic = "force-dynamic";
@@ -131,6 +132,10 @@ export async function POST(req: Request) {
   }
   const authed = Boolean(userId);
   if (!authed) {
+    void logSecurityEvent({
+      eventType: "auth_failure", severity: "medium", route: "/api/ai/chat",
+      reason: token ? "invalid/expired bearer token" : "chat attempted without login",
+    });
     return NextResponse.json(
       {
         error: "login_required",
@@ -152,6 +157,10 @@ export async function POST(req: Request) {
     image === "" ||
     (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image) && image.length <= 5_600_000);
   if (!imageOk) {
+    void logSecurityEvent({
+      eventType: "bad_image", severity: "low", userId, userEmail, route: "/api/ai/chat",
+      reason: "rejected image attachment (type/size)", metadata: { bytes: image.length },
+    });
     return NextResponse.json(
       { error: "bad_image", reply: "That image could not be accepted. Please use a JPG, PNG or WebP image under 4 MB." },
       { status: 400 },
@@ -168,6 +177,10 @@ export async function POST(req: Request) {
   // Bot protection: basic anti-spam rate limit only. No per-user
   // quota cap — the public 500/day quota is shared by everyone.
   if (rateLimited(userId)) {
+    void logSecurityEvent({
+      eventType: "rate_limited", severity: "medium", userId, userEmail, route: "/api/ai/chat",
+      reason: "chat rate limit hit (<0.8s between requests)",
+    });
     return NextResponse.json(
       {
         error: "rate_limited",
@@ -175,6 +188,17 @@ export async function POST(req: Request) {
       },
       { status: 429 },
     );
+  }
+
+  // Prompt-injection attempt: log it (hash only, never the text).
+  // The model policy treats it as untrusted data and still answers
+  // the legitimate part; learning from it is blocked downstream.
+  if (!image && isPoisonedText(message)) {
+    void logSecurityEvent({
+      eventType: "prompt_injection", severity: "high", userId, userEmail, route: "/api/ai/chat",
+      reason: "instruction-like / prompt-injection wording in user message (text not stored)",
+      metadata: { hash: securityHash(message) },
+    });
   }
 
   // Deletion workflow FIRST (before any learning from this message):
@@ -327,11 +351,16 @@ export async function POST(req: Request) {
   // knowledge never holds private user data (per-user facts stay in
   // ai_memories above).
   let systemPrompt = `${SYSTEM_PROMPT}\n\nCurrent date (Asia/Dhaka): ${dhakaToday()}.${memoryPromptBlock(memories)}`;
+  // Citations shown under the reply: title/source/link/date for
+  // every internet fact behind this answer (fresh search, live
+  // facts, or previously learned + corroborating sources).
+  let sources: ResearchSource[] = [];
   if (!image) {
     const learned = await lookupKnowledge(message).catch(() => ({ fresh: [], stale: [] }));
     if (needsWebGrounding(message)) {
       if (learned.fresh.length) {
         // Fresh learned knowledge: answer from it, no new search.
+        sources = knowledgeSources(learned.fresh);
         systemPrompt += knowledgePromptBlock(learned.fresh);
         systemPrompt += groundingContext([], []);
         // groundingContext([]) says lookup returned nothing; replace
@@ -344,19 +373,26 @@ export async function POST(req: Request) {
         try {
           const [results, facts] = await Promise.all([searchWeb(message), liveFacts(message)]);
           systemPrompt += groundingContext(results, facts);
+          sources = researchSources(results, facts);
           if (results.length || facts.length) {
-            // Learn for next time (verified facts only, with source/date).
-            await saveKnowledge(message, results, facts);
+            // Learn for next time (verified facts only, with
+            // source title/url/published/retrieved + corroboration).
+            await saveKnowledge(message, results, facts, { userId, userEmail });
           } else if (learned.stale.length) {
+            sources = knowledgeSources(learned.stale);
             systemPrompt += knowledgePromptBlock(learned.stale, true);
           }
         } catch {
           systemPrompt += groundingContext([]);
-          if (learned.stale.length) systemPrompt += knowledgePromptBlock(learned.stale, true);
+          if (learned.stale.length) {
+            sources = knowledgeSources(learned.stale);
+            systemPrompt += knowledgePromptBlock(learned.stale, true);
+          }
         }
       }
     } else if (learned.fresh.length) {
       // Non-date-sensitive question that matches learned knowledge.
+      sources = knowledgeSources(learned.fresh);
       systemPrompt += knowledgePromptBlock(learned.fresh);
     }
   }
@@ -522,7 +558,7 @@ export async function POST(req: Request) {
   await logAiEvent({ userId, userEmail, kind: "chat", prompt: message, provider: providerUsed, success: true, error: imageRejected ? "attached image could not be processed" : "", latencyMs: Date.now() - startedAt });
   console.log("[menova-ai] reply served", { provider: providerUsed });
   return NextResponse.json(
-    { reply: cleanGroundedReply(reply), quota, memoryUpdated },
+    { reply: cleanGroundedReply(reply), quota, memoryUpdated, sources },
     { headers: { "x-menova-provider": providerUsed } },
   );
 }

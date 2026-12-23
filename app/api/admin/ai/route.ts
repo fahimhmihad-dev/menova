@@ -4,6 +4,7 @@ import { isAdmin } from "@/lib/auth";
 import {
   AUTO_APPROVE_CONFIDENCE, QUARANTINE_CONFIDENCE, SOURCE_REGISTRY,
 } from "@/lib/learning-policy";
+import { logSecurityEvent } from "@/lib/security-events";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,13 @@ interface Row {
 }
 
 export async function GET(req: Request) {
-  if (!(await isAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isAdmin())) {
+    void logSecurityEvent({
+      eventType: "admin_denied", severity: "high", route: "/api/admin/ai",
+      reason: "admin AI dashboard accessed without admin session",
+    });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const sb = svc();
   if (!sb) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not set in Vercel — AI tracking cannot read events yet." }, { status: 503 });
 
@@ -126,7 +133,7 @@ export async function GET(req: Request) {
     modules: [], recentEvents: [],
   };
   try {
-    const cols = "id,topic,fact,source,source_url,learned_at,expires_at,hit_count,confidence,status,corroboration_count,conflict_note,feedback_score,last_validated_at";
+    const cols = "id,topic,fact,source,source_url,source_title,source_published_at,retrieved_at,corroborating_sources,learned_at,expires_at,hit_count,confidence,status,corroboration_count,conflict_note,feedback_score,last_validated_at";
     let res = await sb.from("ai_knowledge").select(cols, { count: "exact" })
       .order("learned_at", { ascending: false }).limit(200);
     if (res.error) {
@@ -249,6 +256,53 @@ export async function GET(req: Request) {
       .select("user_id", { count: "exact", head: true });
     if (!ex.error) deletions.counts.trainingExclusions = ex.count ?? 0;
   } catch { /* keep unavailable */ }
+  // Automated benchmark: latest persisted run (pass/fail + evidence).
+  let benchmark: {
+    available: boolean; latest: {
+      id: string; passed: number; total: number; score: number;
+      duration_ms: number | null; created_at: string;
+      results: { id: string; name: string; pass: boolean; evidence: string; durationMs: number }[];
+    } | null; runs: number;
+  } = { available: false, latest: null, runs: 0 };
+  try {
+    const bm = await sb.from("benchmark_runs")
+      .select("id,passed,total,score,results,duration_ms,created_at", { count: "exact" })
+      .order("created_at", { ascending: false }).limit(1);
+    if (!bm.error) {
+      benchmark = {
+        available: true, runs: bm.count ?? bm.data?.length ?? 0,
+        latest: bm.data?.[0] ? { ...bm.data[0], results: Array.isArray(bm.data[0].results) ? bm.data[0].results : [] } : null,
+      };
+    }
+  } catch { /* keep unavailable */ }
+  // Security event log: auth failures, injection/poisoning attempts,
+  // rate limits, deletions, admin denials (hash/reason only).
+  let security: {
+    available: boolean;
+    counts: { total: number; today: number; high: number; medium: number; low: number; byType: Record<string, number> };
+    recent: { id: string; event_type: string; severity: string; user_email: string | null; route: string | null; reason: string | null; created_at: string }[];
+  } = { available: false, counts: { total: 0, today: 0, high: 0, medium: 0, low: 0, byType: {} }, recent: [] };
+  try {
+    const sec = await sb.from("security_events")
+      .select("id,event_type,severity,user_email,route,reason,created_at", { count: "exact" })
+      .order("created_at", { ascending: false }).limit(500);
+    if (!sec.error && sec.data) {
+      const byType: Record<string, number> = {};
+      for (const r of sec.data) byType[r.event_type] = (byType[r.event_type] ?? 0) + 1;
+      security = {
+        available: true,
+        counts: {
+          total: sec.count ?? sec.data.length,
+          today: sec.data.filter((r) => dhakaDay(new Date(r.created_at)) === today).length,
+          high: sec.data.filter((r) => r.severity === "high").length,
+          medium: sec.data.filter((r) => r.severity === "medium").length,
+          low: sec.data.filter((r) => r.severity === "low").length,
+          byType,
+        },
+        recent: sec.data.slice(0, 20),
+      };
+    }
+  } catch { /* keep unavailable */ }
   learning.modules = [
     { name: "🌐 Shared verified knowledge", status: "on", detail: `${learning.counts.autoApproved} auto-approved fact(s) at >=${AUTO_APPROVE_CONFIDENCE}% — injected for all users` },
     { name: "🔒 Private per-user memory", status: "on", detail: `${learning.counts.privateMemories} memories across ${learning.counts.privateMemoryUsers} account(s) — never shared or promoted` },
@@ -259,6 +313,10 @@ export async function GET(req: Request) {
     { name: "👍👎 Feedback learning", status: "on", detail: `${learning.counts.feedback} rating(s); corrections score 30 and are rejected from shared knowledge` },
     { name: "🛡️ Poisoning / privacy guard", status: "on", detail: "Instruction-like and private text is rejected and never stored as knowledge" },
     { name: "🧠 Model weight training", status: "off", detail: "Off by design — learning is retrieval + memory only, weights are never trained on user/web data" },
+    { name: "🌐 Internet research citations", status: "on", detail: "Every learned fact stores source title, URL, published + retrieved dates and corroborating sources; citations shown under chat replies and in Admin" },
+    { name: "🤝 Multi-source corroboration", status: "on", detail: `${learning.counts.corroborations} corroboration event(s) in window; independent agreeing sources merge (+4 confidence each) and can lift quarantine over the gate` },
+    { name: "🧪 Automated benchmark", status: benchmark.available ? "on" : "off", detail: benchmark.latest ? `Latest run ${benchmark.latest.passed}/${benchmark.latest.total} passed (score ${benchmark.latest.score}) · ${benchmark.runs} run(s) stored` : benchmark.available ? "No run yet — press Run benchmark below" : "benchmark_runs table not reachable yet" },
+    { name: "🛡️ Security event log", status: security.available ? "on" : "off", detail: security.available ? `${security.counts.total} event(s) · ${security.counts.today} today · ${security.counts.high} high severity in window` : "security_events table not reachable yet" },
     { name: "🗑️ Deletion audit log", status: deletions.available ? "on" : "off", detail: deletions.available ? `${deletions.counts.total} deletion(s) audited · ${deletions.counts.verified} verified · ${deletions.counts.cacheConfirmed} vector/cache confirmed · ${deletions.counts.trainingExclusions} training exclusion(s)` : "deletion_audit_log table not reachable yet" },
   ];
 
@@ -266,6 +324,8 @@ export async function GET(req: Request) {
     knowledge,
     learning,
     deletions,
+    benchmark,
+    security,
     stats: {
       todayMessages: count(todayRows, "chat"),
       todayImages: count(todayRows, "image"),

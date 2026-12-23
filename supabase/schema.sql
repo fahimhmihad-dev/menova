@@ -380,3 +380,38 @@ create table if not exists public.ai_training_exclusions (
   excluded_at timestamptz not null default now()
 );
 alter table public.ai_training_exclusions enable row level security;
+
+-- Improvement roadmap gaps (2026-12-23): internet-research source
+-- metadata (title/url/published/retrieved) + multi-source
+-- corroboration evidence, automated benchmark runs, security
+-- event log. All service-role only (RLS locked, no policies).
+alter table public.ai_knowledge add column if not exists source_title text;
+alter table public.ai_knowledge add column if not exists source_published_at timestamptz;
+alter table public.ai_knowledge add column if not exists retrieved_at timestamptz;
+alter table public.ai_knowledge add column if not exists corroborating_sources jsonb not null default '[]'::jsonb;
+create table if not exists public.benchmark_runs (
+  id uuid primary key default gen_random_uuid(),
+  passed integer not null,
+  total integer not null,
+  score integer not null,
+  results jsonb not null default '[]'::jsonb,
+  duration_ms integer,
+  created_at timestamptz not null default now()
+);
+alter table public.benchmark_runs enable row level security;
+create index if not exists benchmark_runs_created_idx on public.benchmark_runs(created_at desc);
+create table if not exists public.security_events (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null,
+  severity text not null default 'medium',
+  user_id uuid,
+  user_email text,
+  route text,
+  reason text,
+  metadata jsonb,
+  created_at timestamptz not null default now()
+);
+alter table public.security_events enable row level security;
+create index if not exists security_events_created_idx on public.security_events(created_at desc);
+create index if not exists security_events_type_idx on public.security_events(event_type);
+create index if not exists security_events_severity_idx on public.security_events(severity);

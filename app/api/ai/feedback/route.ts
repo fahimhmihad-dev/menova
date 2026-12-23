@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
+import { logSecurityEvent } from "@/lib/security-events";
 import { recordFeedback } from "@/lib/ai-knowledge";
 import { logAiEvent } from "@/lib/ai-events";
 
@@ -19,7 +20,10 @@ export async function POST(req: Request) {
       if (!error && data?.user?.id) { userId = data.user.id; userEmail = data.user.email || ""; }
     } catch { /* unauthenticated */ }
   }
-  if (!userId) return NextResponse.json({ error: "login_required" }, { status: 401 });
+  if (!userId) {
+    void logSecurityEvent({ eventType: "auth_failure", severity: "medium", route: "/api/ai/feedback", reason: "attempted without valid login" });
+    return NextResponse.json({ error: "login_required" }, { status: 401 });
+  }
   const b = (await req.json().catch(() => ({}))) as {
     rating?: number; prompt?: string; reply?: string; correction?: string;
   };

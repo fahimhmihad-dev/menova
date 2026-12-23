@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { logLearningEvent } from "@/lib/learning-policy";
+import { logSecurityEvent } from "@/lib/security-events";
 
 /** Menova AI deletion workflow (user-requested data deletion).
  *
@@ -217,6 +218,12 @@ async function finish(
     metadata: { scope: opts.scope, verified, auditId },
   });
 
+  void logSecurityEvent({
+    eventType: "deletion", severity: ok ? "low" : "high",
+    userId: opts.userId, userEmail: opts.userEmail, route: "/api/ai/delete-data",
+    reason: `deletion scope=${opts.scope} via=${opts.requestedVia || "chat"} ok=${ok} verified=${verified} audit=${auditId ? "written" : "missing"}`,
+    metadata: { scope: opts.scope, verified, countsBefore, countsAfter },
+  });
   // Audit failure does not resurrect deleted data, but success is
   // only claimed when deletion verified AND audit recorded.
   return result(ok && Boolean(auditId), verified, auditId);

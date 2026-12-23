@@ -17,7 +17,11 @@ import { deleteAllChatImages, loadChatImages, pruneChatImages, saveChatImages } 
  *  message thread with markdown + code copy, rounded composer.
  *  Backend: POST /api/ai/chat, GET /api/ai/quota. */
 
-interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean; feedback?: 1 | -1 }
+interface MsgSource { title: string; source: string; url: string | null; publishedAt: string | null; retrievedAt: string }
+interface Msg { role: "user" | "assistant"; content: string; image?: string; imageId?: string; video?: string; memoryUpdated?: boolean; feedback?: 1 | -1; sources?: MsgSource[] }
+const fmtSourceDate = (iso: string | null) => iso
+  ? new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", year: "numeric" })
+  : null;
 interface Attachment { kind: "image" | "text"; name: string; dataUrl?: string; text?: string }
 interface Chat { id: string; title: string; messages: Msg[]; updatedAt: number }
 interface Quota { limit: number; used: number; remaining: number; resetAt: string; tracked: boolean }
@@ -1109,7 +1113,7 @@ export default function MenovaAI() {
       setActiveId(chatId);
     } else {
       const cur = visibleChats.find((c) => c.id === chatId);
-      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, memoryUpdated: _mu, feedback: _fb, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
+      history = (cur?.messages || []).map(({ image: _img, imageId: _iid, video: _vid, memoryUpdated: _mu, feedback: _fb, sources: _src, ...m }) => ({ ...m, content: m.content.replace(/^<!--menova-weather:.*-->\s*\n?/, "") }));
       baseChats = visibleChats.map((c) =>
         c.id === chatId ? { ...c, messages: [...c.messages, userMsg], updatedAt: Date.now() } : c,
       );
@@ -1122,6 +1126,7 @@ export default function MenovaAI() {
 
     let reply = "";
     let memorySavedCount = 0;
+    let replySources: MsgSource[] = [];
     try {
       const sb = getBrowserSupabase();
       const { data: sessionData } = sb
@@ -1137,7 +1142,7 @@ export default function MenovaAI() {
       // NOT auto-retry failures here (that stacked past the network
       // limit and looked stuck). Only retry our own rate limit.
       let res: Response | null = null;
-      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number; deletion?: { ok: boolean; verified: boolean; scope: string; clientClear: boolean } } = {};
+      let data: { reply?: string; quota?: Quota; error?: string; memoryUpdated?: number; sources?: MsgSource[]; deletion?: { ok: boolean; verified: boolean; scope: string; clientClear: boolean } } = {};
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           res = await fetch("/api/ai/chat", {
@@ -1162,6 +1167,7 @@ export default function MenovaAI() {
       if (!res) throw new Error("network");
       if (data.quota) setQuota(data.quota);
       memorySavedCount = data.memoryUpdated || 0;
+      replySources = Array.isArray(data.sources) ? data.sources.slice(0, 6) : [];
       if (res.status === 401 || data.error === "login_required") {
         setBusy(false);
         setLoading(null);
@@ -1222,7 +1228,7 @@ export default function MenovaAI() {
       persist(
         baseChats.map((c) =>
           c.id === chatId
-            ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply, ...(memorySaved ? { memoryUpdated: true } : {}) }], updatedAt: Date.now() }
+            ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply, ...(memorySaved ? { memoryUpdated: true } : {}), ...(replySources.length ? { sources: replySources } : {}) }], updatedAt: Date.now() }
             : c,
         ),
       );
@@ -1242,7 +1248,7 @@ export default function MenovaAI() {
     persist(
       baseChats.map((c) =>
         c.id === chatId
-          ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply, ...(memorySaved ? { memoryUpdated: true } : {}) }], updatedAt: Date.now() }
+          ? { ...c, messages: [...c.messages, { role: "assistant" as const, content: reply, ...(memorySaved ? { memoryUpdated: true } : {}), ...(replySources.length ? { sources: replySources } : {}) }], updatedAt: Date.now() }
           : c,
       ),
     );
@@ -1422,6 +1428,23 @@ export default function MenovaAI() {
                     <div className="maiAnswer">
                       {m.memoryUpdated && <span className="maiMemoryBadge" role="status">🧠 Memory Updated <b aria-hidden="true">✓</b></span>}
                       <Markdown text={m.content} />
+                      {m.sources && m.sources.length > 0 && (
+                        <div className="maiSources" aria-label="Sources">
+                          <span className="maiSourcesLabel">🔎 Sources</span>
+                          {m.sources.map((src, si) => (
+                            <span className="maiSource" key={si}>
+                              {src.url
+                                ? <a href={src.url} target="_blank" rel="noreferrer">{src.title}</a>
+                                : <span>{src.title}</span>}
+                              <small>
+                                {src.source}
+                                {fmtSourceDate(src.publishedAt) ? ` · ${fmtSourceDate(src.publishedAt)}` : ""}
+                                {` · retrieved ${fmtSourceDate(src.retrievedAt)}`}
+                              </small>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {m.content.trim() && (
                         <span className="maiFeedback">
                           <button type="button" aria-label="Copy message" title="Copy" className={`maiCopyBtn${copiedMsg === i ? " copied" : ""}`} onClick={() => copyMessage(i, m.content)}>{copiedMsg === i ? "✓ Copied" : "⧉ Copy"}</button>

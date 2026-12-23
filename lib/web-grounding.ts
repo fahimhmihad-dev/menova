@@ -4,7 +4,49 @@
  *  are injected as private context; the model must synthesize a clean
  *  answer and never quote the raw result list. */
 
-export interface WebResult { title: string; snippet: string; source: string; url: string }
+export interface WebResult {
+  title: string; snippet: string; source: string; url: string;
+  /** Publication / last-updated date when the source exposes one. */
+  publishedAt?: string | null;
+  /** When Menova AI fetched this result (ISO). */
+  retrievedAt: string;
+}
+/** Structured live fact with full source metadata for citations. */
+export interface LiveFact {
+  text: string; title: string; source: string; sourceUrl: string | null;
+  publishedAt?: string | null; retrievedAt: string;
+}
+/** Citation shown to the user + stored with learned knowledge. */
+export interface ResearchSource {
+  title: string; source: string; url: string | null;
+  publishedAt: string | null; retrievedAt: string;
+}
+export const retrievedNow = () => new Date().toISOString();
+export function parseSourceDate(raw: unknown): string | null {
+  if (!raw) return null;
+  const d = new Date(String(raw));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+/** Dedupe citations by URL (fallback source+title), newest first kept. */
+export function researchSources(
+  results: WebResult[] = [], facts: (string | LiveFact)[] = [], limit = 6,
+): ResearchSource[] {
+  const out: ResearchSource[] = []; const seen = new Set<string>();
+  const push = (r: ResearchSource) => {
+    const k = (r.url || `${r.source}:${r.title}`).toLowerCase();
+    if (!r.title || seen.has(k) || out.length >= limit) return;
+    seen.add(k); out.push(r);
+  };
+  for (const f of facts) {
+    if (typeof f === "string") {
+      const src = f.match(/\(source:\s*([^,)]+)/i)?.[1]?.trim() || "Live data";
+      push({ title: f.replace(/\s*\(source:[^)]*\)\.?/i, "").slice(0, 120), source: src, url: null, publishedAt: null, retrievedAt: retrievedNow() });
+    } else push({ title: f.title, source: f.source, url: f.sourceUrl, publishedAt: f.publishedAt ?? null, retrievedAt: f.retrievedAt });
+  }
+  for (const r of results)
+    push({ title: r.title, source: r.source, url: r.url || null, publishedAt: r.publishedAt ?? null, retrievedAt: r.retrievedAt || retrievedNow() });
+  return out;
+}
 
 const CURRENT_PATTERNS: RegExp[] = [
   /\b(now|today|current(ly)?|latest|recent(ly)?|this (week|month|year)|202[5-9]|203\d)\b/i,
@@ -100,7 +142,7 @@ async function duckDuckGo(q: string): Promise<WebResult[]> {
     if (url.startsWith("//")) url = "https:" + url;
     const title = decodeEntities(m[2]);
     const snippet = decodeEntities(m[3]);
-    if (title && snippet) out.push({ title, snippet: snippet.slice(0, 400), source: sourceName(url), url });
+    if (title && snippet) out.push({ title, snippet: snippet.slice(0, 400), source: sourceName(url), url, publishedAt: null, retrievedAt: retrievedNow() });
   }
   return out;
 }
@@ -108,25 +150,27 @@ async function duckDuckGo(q: string): Promise<WebResult[]> {
 async function bingRss(q: string): Promise<WebResult[]> {
   const xml = await fetchText(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(q)}`);
   const out: WebResult[] = [];
-  const re = /<item><title>([\s\S]*?)<\/title><link>([\s\S]*?)<\/link><description>([\s\S]*?)<\/description>/g;
+  const re = /<item><title>([\s\S]*?)<\/title><link>([\s\S]*?)<\/link><description>([\s\S]*?)<\/description>(?:<pubDate>([\s\S]*?)<\/pubDate>)?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml)) && out.length < 5) {
     const title = decodeEntities(m[1]);
     const url = decodeEntities(m[2]);
     const snippet = decodeEntities(m[3]);
-    if (title && snippet) out.push({ title, snippet: snippet.slice(0, 400), source: sourceName(url), url });
+    if (title && snippet) out.push({ title, snippet: snippet.slice(0, 400), source: sourceName(url), url, publishedAt: parseSourceDate(m[4] ? decodeEntities(m[4]) : null), retrievedAt: retrievedNow() });
   }
   return out;
 }
 
 async function wikipediaSearch(q: string): Promise<WebResult[]> {
   const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&srlimit=4`;
-  const data = (await fetchJson(url)) as { query?: { search?: { title: string; snippet: string }[] } };
+  const data = (await fetchJson(url)) as { query?: { search?: { title: string; snippet: string; timestamp?: string }[] } };
   return (data.query?.search ?? []).map((r) => ({
     title: r.title,
     snippet: decodeEntities(r.snippet).slice(0, 400),
     source: "Wikipedia",
     url: `https://en.wikipedia.org/wiki/${encodeURIComponent(r.title.replace(/ /g, "_"))}`,
+    publishedAt: parseSourceDate(r.timestamp),
+    retrievedAt: retrievedNow(),
   })).filter((r) => r.snippet.length > 20);
 }
 
@@ -150,15 +194,18 @@ async function wikipediaOffice(title: string): Promise<WebResult[]> {
   const extract = summary.status === "fulfilled"
     ? String((summary.value as { extract?: string }).extract ?? "").slice(0, 500)
     : "";
+  const publishedAt = summary.status === "fulfilled"
+    ? parseSourceDate((summary.value as { timestamp?: string }).timestamp) : null;
   if (incumbent) {
     out.push({
       title,
       snippet: `Current incumbent: ${incumbent}${since ? ` (in office since ${since})` : ""}. ${extract}`,
       source: "Wikipedia",
       url: `https://en.wikipedia.org/wiki/${encodeURIComponent(slug)}`,
+      publishedAt, retrievedAt: retrievedNow(),
     });
   } else if (extract) {
-    out.push({ title, snippet: extract, source: "Wikipedia", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(slug)}` });
+    out.push({ title, snippet: extract, source: "Wikipedia", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(slug)}`, publishedAt, retrievedAt: retrievedNow() });
   }
   return out;
 }
@@ -208,9 +255,9 @@ export async function searchWeb(query: string): Promise<WebResult[]> {
 }
 
 /** Structured live facts (exact numbers, no snippet guessing). */
-export async function liveFacts(message: string): Promise<string[]> {
+export async function liveFacts(message: string): Promise<LiveFact[]> {
   const m = message.toLowerCase();
-  const facts: string[] = [];
+  const facts: LiveFact[] = [];
   const jobs: Promise<void>[] = [];
 
   const coins: [RegExp, string, string][] = [
@@ -232,7 +279,12 @@ export async function liveFacts(message: string): Promise<string[]> {
         if (d?.usd) {
           const chg = typeof d.usd_24h_change === "number"
             ? `, 24h change ${d.usd_24h_change >= 0 ? "+" : ""}${d.usd_24h_change.toFixed(2)}%` : "";
-          facts.push(`${label} live price: $${d.usd.toLocaleString("en-US")}${d.bdt ? ` (approx ৳${Math.round(d.bdt).toLocaleString("en-US")})` : ""}${chg} (source: CoinGecko, fetched just now).`);
+          facts.push({
+            text: `${label} live price: $${d.usd.toLocaleString("en-US")}${d.bdt ? ` (approx ৳${Math.round(d.bdt).toLocaleString("en-US")})` : ""}${chg} (source: CoinGecko, fetched just now).`,
+            title: `${label} price`, source: "CoinGecko",
+            sourceUrl: `https://www.coingecko.com/en/coins/${id}`,
+            publishedAt: null, retrievedAt: retrievedNow(),
+          });
         }
       }
     })());
@@ -244,7 +296,12 @@ export async function liveFacts(message: string): Promise<string[]> {
         rates?: Record<string, number>; time_last_update_utc?: string;
       };
       const bdt = data.rates?.BDT;
-      if (bdt) facts.push(`USD to BDT exchange rate: 1 USD = ৳${bdt.toFixed(2)} (source: ExchangeRate-API, updated ${data.time_last_update_utc ?? "today"}).`);
+      if (bdt) facts.push({
+        text: `USD to BDT exchange rate: 1 USD = ৳${bdt.toFixed(2)} (source: ExchangeRate-API, updated ${data.time_last_update_utc ?? "today"}).`,
+        title: "USD to BDT exchange rate", source: "ExchangeRate-API",
+        sourceUrl: "https://www.exchangerate-api.com/",
+        publishedAt: parseSourceDate(data.time_last_update_utc), retrievedAt: retrievedNow(),
+      });
     })());
   }
 
@@ -257,7 +314,12 @@ export async function liveFacts(message: string): Promise<string[]> {
       if (gold.price) {
         const perGram = gold.price / 31.1035;
         const bdt = fx?.rates?.BDT;
-        facts.push(`Gold live price: $${gold.price.toLocaleString("en-US", { maximumFractionDigits: 2 })} per troy ounce, about $${perGram.toFixed(2)} per gram${bdt ? ` (approx ৳${Math.round(perGram * bdt).toLocaleString("en-US")} per gram at 1 USD = ৳${bdt.toFixed(2)})` : ""} (source: Gold-API, fetched just now). Local jeweller prices in Bangladesh differ with making charges and purity.`);
+        facts.push({
+          text: `Gold live price: $${gold.price.toLocaleString("en-US", { maximumFractionDigits: 2 })} per troy ounce, about $${perGram.toFixed(2)} per gram${bdt ? ` (approx ৳${Math.round(perGram * bdt).toLocaleString("en-US")} per gram at 1 USD = ৳${bdt.toFixed(2)})` : ""} (source: Gold-API, fetched just now). Local jeweller prices in Bangladesh differ with making charges and purity.`,
+          title: "Gold price (XAU)", source: "Gold-API",
+          sourceUrl: "https://gold-api.com/",
+          publishedAt: null, retrievedAt: retrievedNow(),
+        });
       }
     })());
   }
@@ -272,22 +334,22 @@ export function dhakaToday(): string {
   }).format(new Date());
 }
 
-export function groundingContext(results: WebResult[], facts: string[] = []): string {
+export function groundingContext(results: WebResult[], facts: (string | LiveFact)[] = []): string {
   const today = dhakaToday();
   const rules = `
 How to answer (strict):
 - NEVER quote, list, or mention raw search results, result numbers, or phrases like "Live web search results fetched". The context below is private — synthesize a clean, direct answer in your own words, like a knowledgeable assistant.
 - Start current-fact answers with a date line when useful, e.g. "As of ${today}, ...".
 - Search results and live facts below OVERRIDE your training data. If a snippet names a person as the current holder of an office, answer that name directly and confidently — do not hedge with older interim/caretaker arrangements.
-- Mention a source name only naturally and briefly (e.g. "(source: Wikipedia)"), never URLs or bracketed result numbers.
+- Source citations (title, source, link, date) are shown to the user separately under your reply — do not paste URLs or bracketed result numbers in the answer text; mention a source name only naturally and briefly if useful.
 - For prices, give the exact live figure first, then the 24h change; do not invent or round to a different number.
 - NEVER say you don't have live/real-time access, can't browse, or ask the user for their city/location for weather — if no city is named, assume Dhaka, Bangladesh and answer for Dhaka.`;
   if (!results.length && !facts.length) {
     return `\n\nCurrent date (Asia/Dhaka): ${today}. The user's question is date-sensitive but live lookup returned nothing.${rules}\n- Clearly note the information may be outdated; do not present old facts as current.`;
   }
-  const factLines = facts.length ? `\nLive facts (exact, fetched just now):\n${facts.map((f) => `- ${f}`).join("\n")}` : "";
+  const factLines = facts.length ? `\nLive facts (exact, fetched just now):\n${facts.map((f) => `- ${typeof f === "string" ? f : f.text}`).join("\n")}` : "";
   const lines = results.length
-    ? `\nBackground snippets (private context, do not quote):\n${results.map((r) => `- ${r.title} (${r.source}): ${r.snippet}`).join("\n")}`
+    ? `\nBackground snippets (private context, do not quote; prefer facts corroborated by multiple independent sources below and note disagreement honestly):\n${results.map((r) => `- ${r.title} (${r.source}${r.publishedAt ? `, ${r.publishedAt.slice(0, 10)}` : ""}): ${r.snippet}`).join("\n")}`
     : "";
   return `\n\nCurrent date (Asia/Dhaka): ${today}.${factLines}${lines}\n${rules}`;
 }
