@@ -115,20 +115,57 @@ export default function ImageEditor({
       return;
     }
     if (tool === "markup" || tool === "erase") {
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      const stage = stageRef.current;
+      if (stage && !stage.hasPointerCapture(e.pointerId)) stage.setPointerCapture(e.pointerId);
       const stroke: Stroke = { tool, points: [p], brush };
       drawingRef.current = stroke;
-      setStrokes((prev) => [...prev, stroke]);
+
+      // Paint directly to the overlay while drawing. Keep React state
+      // untouched until pointer-up; updating it on every pointer event
+      // caused a full canvas redraw and an increasingly expensive copy
+      // of the entire stroke on every movement (quadratic work).
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d");
+      if (canvas && ctx) {
+        ctx.strokeStyle = tool === "erase" ? "rgba(220,38,38,.55)" : "rgba(234,72,29,.9)";
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.lineWidth = brush;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        const x = p.x * canvas.width;
+        const y = p.y * canvas.height;
+        ctx.beginPath();
+        ctx.arc(x, y, brush / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   function onPointerMove(e: React.PointerEvent) {
-    if (!drawingRef.current) return;
+    const stroke = drawingRef.current;
+    if (!stroke) return;
     const p = relPoint(e);
     if (!p) return;
-    drawingRef.current.points.push(p);
-    setStrokes((prev) => [...prev.slice(0, -1), { ...drawingRef.current! }]);
+    const previous = stroke.points[stroke.points.length - 1];
+    stroke.points.push(p);
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx && previous) {
+      ctx.strokeStyle = stroke.tool === "erase" ? "rgba(220,38,38,.55)" : "rgba(234,72,29,.9)";
+      ctx.lineWidth = stroke.brush;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(previous.x * canvas.width, previous.y * canvas.height);
+      ctx.lineTo(p.x * canvas.width, p.y * canvas.height);
+      ctx.stroke();
+    }
   }
-  function onPointerUp() { drawingRef.current = null; }
+  function onPointerUp() {
+    const completed = drawingRef.current;
+    if (!completed) return;
+    drawingRef.current = null;
+    setStrokes((prev) => [...prev, { ...completed, points: [...completed.points] }]);
+  }
 
   /** True binary mask PNG at the image's own aspect: black =
    *  preserve, white = edit here. Strokes are dilated slightly so
@@ -260,6 +297,8 @@ export default function ImageEditor({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onLostPointerCapture={onPointerUp}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} alt="Image being edited" draggable={false} />
