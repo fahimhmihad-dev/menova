@@ -328,21 +328,9 @@ export async function POST(req: Request) {
             } else logFail(`cf-${model}`,res.status,(await res.text().catch(()=>"")).slice(0,250));
           } catch(e){ logFail(`cf-${model}`,"exception",e instanceof Error?e.message:String(e)); }
         }
-        // Legacy SD-family img2img fallbacks (may 403/410, logged)
-        for (const model of ["@cf/lykon/dreamshaper-8-lcm","@cf/stabilityai/stable-diffusion-xl-base-1.0"]) {
-          const sdAdapted = adapt("cloudflare-sd", model.split("/").pop() || model);
-          try {
-            const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`,
-              { method:"POST", headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,"Content-Type":"application/json"},
-                body: JSON.stringify({prompt:sdAdapted.prompt,negative_prompt:sdAdapted.negativePrompt,image_b64:resized.toString("base64"),width:Math.round(768*Math.min(1,genW/genH)/64)*64,height:Math.round(768*Math.min(1,genH/genW)/64)*64,strength:0.55,guidance:8,num_steps:20,seed:seed()}),
-                signal: AbortSignal.timeout(50000)});
-            if (res.ok) { const raw=Buffer.from(await res.arrayBuffer());
-              if (raw.length>0 && raw.length<=8*1024*1024 && !(await isBusyPlaceholder(raw)))
-                { const r = await success(await sharp(raw).jpeg({quality:94}).toBuffer().catch(()=>raw),false); if (r) return r; }
-              logFail(`cf-${model.split("/").pop()}`,"no-image",`${raw.length}`);
-            } else logFail(`cf-${model.split("/").pop()}`,res.status,(await res.text().catch(()=>"")).slice(0,200));
-          } catch(e){ logFail(`cf-${model.split("/").pop()}`,"exception",e instanceof Error?e.message:String(e)); }
-        }
+        // Legacy SD-family img2img fallbacks removed 2026-12-24:
+        // both returned 410 EOL in ai_events, so they only wasted
+        // attempts before the real fallbacks below.
       }
       // Real-upload edit fallback (NVIDIA Kontext preview rejects user
       // uploads). Gated by env keys Fahim adds in Vercel; provider names
