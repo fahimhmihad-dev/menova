@@ -48,7 +48,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         const { data, error } = await sb.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { name: name.trim(), store_name: storeName.trim(), plan } },
+          options: { data: { name: name.trim(), store_name: storeName.trim(), plan }, emailRedirectTo: `${window.location.origin}/login` },
         });
         if (error) throw error;
         if (data.session) {
@@ -93,6 +93,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           {isSignup && bot.field}
           {error && <p className="authError" role="alert">{error}</p>}
           {notice && <p className="authNotice" role="status">{notice}</p>}
+          {!isSignup && <p className="authSwitch" style={{ margin: 0 }}><a href="/forgot-password">Forgot password?</a></p>}
           <button className="btn btnAccent btnLg" disabled={busy} style={{ width: "100%" }}>
             {busy ? <><BrandSpinner /> Please wait…</> : isSignup ? "Create account" : "Login"}
           </button>
