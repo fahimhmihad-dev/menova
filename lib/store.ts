@@ -95,7 +95,7 @@ export function sanitizeContent(input: SiteContent): SiteContent {
   });
   // Real contact (2026-12-20): replace placeholders wherever stored.
   if (!c.footer.phone || /X{3,}/.test(c.footer.phone)) c.footer.phone = "+8809678932287";
-  if (!c.footer.email || c.footer.email.endsWith(".example")) c.footer.email = "contact@menovabuilds.com";
+  if (!c.footer.email || c.footer.email.endsWith(".example") || c.footer.email === "contact@menovabuilds.com") c.footer.email = "contact@menovabuilds.xyz";
   return c;
 }
 

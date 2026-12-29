@@ -285,7 +285,7 @@ export default function AdminInvoice() {
                   <div className="invFootLabel">MENOVA</div>
                   <div>Monipur, Gazipur</div>
                   <div>+8809678932287</div>
-                  <div>contact@menovabuilds.com</div>
+                  <div>contact@menovabuilds.xyz</div>
                 </div>
                 <div className="invPay">
                   <div className="invFootLabel">PAYMENT INFORMATION</div>

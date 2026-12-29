@@ -3,7 +3,7 @@ import "./globals.css";
 import Splash from "@/components/Splash";
 import InstallApp from "@/components/InstallApp";
 
-const SITE_URL = "https://menovabuilds.vercel.app";
+const SITE_URL = "https://menovabuilds.xyz";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

@@ -194,7 +194,7 @@ export async function POST(req: Request) {
     return adaptPromptForProvider(provider, enhanced, adaptCtx);
   };
   const pollUrl = (model: string) =>
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(adaptPromptForProvider("pollinations", enhanced, adaptCtx).prompt)}?width=${genW}&height=${genH}&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.vercel.app&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(adaptPromptForProvider("pollinations", enhanced, adaptCtx).prompt)}?width=${genW}&height=${genH}&seed=${seed()}${model ? `&model=${model}` : ""}&nologo=true&enhance=true&referrer=menovabuilds.xyz&_=${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const attempts: string[] = [];
   const logFail = (provider: string, status: unknown, detail = "") => {
     // Strip base64 blobs (provider artifacts) from attempt logs:

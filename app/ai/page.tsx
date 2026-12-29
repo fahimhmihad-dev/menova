@@ -11,12 +11,12 @@ export const metadata: Metadata = {
     title: "Menova AI — Your AI partner for building your business",
     description:
       "Business ideas, Facebook captions, images, code and translation. Just ask — free to use.",
-    url: "https://menovabuilds.vercel.app/ai",
+    url: "https://menovabuilds.xyz/ai",
     siteName: "Menova AI",
     type: "website",
     images: [
       {
-        url: "https://menovabuilds.vercel.app/brand/ai-og.jpg",
+        url: "https://menovabuilds.xyz/brand/ai-og.jpg",
         width: 1200,
         height: 630,
         alt: "Menova AI — Your AI partner for building your business. Free to use.",
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     title: "Menova AI — Your AI partner for building your business",
     description:
       "Business ideas, Facebook captions, images, code and translation. Just ask — free to use.",
-    images: ["https://menovabuilds.vercel.app/brand/ai-og.jpg"],
+    images: ["https://menovabuilds.xyz/brand/ai-og.jpg"],
   },
   manifest: "/ai-manifest.webmanifest",
   applicationName: "Menova AI",
